@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>F-030 ICC Online Log: Data Storage and Encryption</title>
+<style>
+:root{--ink:#1d2228;--soft:#5b6570;--line:#d5dbe1;--bg:#f3f5f7;--card:#fff;--acc:#1f5f99}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+main{max-width:820px;margin:0 auto;padding:20px 16px 48px}
+article{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:22px 22px 26px}
+h1{font-size:23px;line-height:1.25;margin:0 0 8px}
+.meta{color:var(--soft);font-size:14px;margin:0 0 18px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.meta b{color:var(--ink)}
+h2{font-size:18px;margin:26px 0 8px;color:var(--acc)}
+p{margin:0 0 10px}
+ol,ul{margin:0 0 10px;padding-left:24px}
+li{margin:0 0 6px}
+.tbl{overflow-x:auto;margin:8px 0 12px}
+table{width:100%;border-collapse:collapse;font-size:14.5px}
+th,td{border:1px solid var(--line);padding:8px 9px;text-align:left;vertical-align:top}
+th{background:#eef2f6;font-size:13px;text-transform:uppercase;letter-spacing:.03em;color:var(--soft)}
+code{font:14px ui-monospace,Consolas,monospace;background:#eef2f6;padding:1px 5px;border-radius:4px}
+.btns{max-width:820px;margin:0 auto 10px;display:flex;justify-content:flex-end}
+.btn{padding:9px 14px;border:1px solid var(--acc);border-radius:8px;background:#fff;color:var(--acc);font:inherit;font-weight:600;cursor:pointer}
+@media print{body{background:#fff;font-size:11pt}main{padding:0;max-width:none}article{border:none;padding:0}.btns{display:none}h2{break-after:avoid}table,li{break-inside:avoid}@page{size:letter;margin:.7in .6in}}
+</style>
+</head>
+<body>
+<main>
+<div class="btns"><button type="button" class="btn" onclick="window.print()">Print</button></div>
+<article>
+<h1>F-030 ICC Online Log: Data Storage and Encryption</h1>
+<p class="meta"><b>Effective date:</b> 12/5/2026 &middot; <b>Rev:</b> A</p>
+
+<h2>1. Purpose and scope</h2>
+<p>The F-030 ICC Orbit Sheet is kept as an online log, and its records are stored encrypted so that no one outside the shop can read them, including the company that hosts the files.</p>
+<p>The log holds the part number, serial numbers, orbit values, Y+ and Y- depths, run times and operator initials for each burn on a customer part. This procedure describes where those records are kept, how they are protected, who can open them, and how anyone can verify the protection.</p>
+<p>It applies to the F-030 ICC online log only. The other shop forms (F-031, F-034, F-035, F-036, F-037, tool crib and supplies) hold no customer part data and are stored without encryption in the same private location.</p>
+
+<h2>2. Where the records are kept</h2>
+<p>The records live in one encrypted file in a private GitHub repository; the web pages that open it hold no part data at all.</p>
+<div class="tbl"><table>
+<thead><tr><th>Place</th><th>What it holds</th><th>Who can see it</th><th>Readable?</th></tr></thead>
+<tbody>
+<tr><td>Private repository HaganDesign/F-031-data, file <code>f030-icc-log.json</code></td><td>The full ICC log: part number, serial numbers, orbits, depths, run times, initials, notes, edit history</td><td>The repository owner and shop devices holding the shop key</td><td>No. Encrypted, except the electrode count summary below</td></tr>
+<tr><td>Same file, "alert" section</td><td>Electrodes on hand, electrodes per set, reorder point in sets, time of the count</td><td>Same as above, and the automatic reorder check</td><td>Yes. Counts only, no part number</td></tr>
+<tr><td>Public repository HaganDesign/shop (the web pages)</td><td>Page code for all shop forms</td><td>Anyone</td><td>Yes, but contains no part number, orbit or depth values</td></tr>
+<tr><td>Reorder alert email</td><td>"ICC electrodes (F-030)" and the count on hand</td><td>The alert recipients</td><td>Yes. No part number</td></tr>
+<tr><td>A shop device after the shop password is entered</td><td>The log as shown on screen and printed</td><td>The person using that device</td><td>Yes, like the paper form</td></tr>
+</tbody></table></div>
+<p>The part number appears on the printed F-030 sheet in its usual place at the top. It is decrypted on the shop device at the moment of printing and is never stored unencrypted online.</p>
+
+<h2>3. How the records are encrypted</h2>
+<p>The log is encrypted on the shop device before it is sent, with AES-256-GCM, and is only decrypted on a shop device after the shop password has been entered.</p>
+<ol>
+<li><b>Data key.</b> A random 256-bit key encrypts the whole log. It was created on a shop device and has never been stored online in readable form.</li>
+<li><b>Encryption.</b> Every time the log is saved, the device encrypts the entire record with AES-256-GCM (a fresh random 12-byte value each save) using the browser's built-in Web Crypto functions. Only the encrypted result is sent to GitHub.</li>
+<li><b>Locked key.</b> The data key is stored in the file locked by a second key made from the shop password with PBKDF2-SHA256 at 600,000 rounds and a random 16-byte salt. The file records this method in its "kw" section.</li>
+<li><b>Opening the log.</b> A device that knows the shop password unlocks the data key, then decrypts the log on that device. GitHub never receives the shop password or the data key.</li>
+<li><b>GitHub access key.</b> The key that lets the pages reach the private repository only reaches that repository, and it is itself stored encrypted with the shop password.</li>
+</ol>
+<p>The page code that does this is public in HaganDesign/shop (file <code>icc.js</code>), so the method can be reviewed by anyone.</p>
+
+<h2>4. Access</h2>
+<p>Only people who know the shop password can open the ICC records, and each device must be unlocked with it before it shows anything.</p>
+<p><b>Who holds the shop password.</b> Employees authorized to use the shop forms. The admin password, held separately by the form administrator, is needed to change settings and is not needed to read the log.</p>
+<p><b>Setting up a device.</b></p>
+<ol>
+<li>Open the F-030 ICC page on the device.</li>
+<li>Enter the shop password. Leave "Remember me on this device" checked only on shop-owned devices.</li>
+<li>The device now opens the log without asking again, until it is removed.</li>
+</ol>
+<p><b>Removing a device.</b> On that device, open Setup and tap "Forget this device." This deletes the stored GitHub access key and the data key from that device. A lost or unreturned device is handled by changing the shop password (below).</p>
+<p><b>Changing the shop password.</b> The form administrator generates a new config.js with the new password and replaces it in the shop repository. The first device opened afterward asks for the new password, then for the previous one once, and re-locks the data key with the new password. Devices set up before the change keep working until they are removed, so after a lost device, also replace the GitHub access key.</p>
+
+<h2>5. How to verify the encryption</h2>
+<p>Anyone with access to the repository can confirm in about five minutes that the stored records cannot be read without the shop password.</p>
+<ol>
+<li><b>Open the stored file.</b> Sign in to GitHub, open the private repository HaganDesign/F-031-data, and open the file <code>f030-icc-log.json</code>.</li>
+<li><b>Look at its contents.</b> The "enc" section is a long block of meaningless characters: this is the entire log. The "kw" section is the locked data key and names its method (AES-256-GCM, key from PBKDF2-SHA256). The "alert" section shows only electrode counts.</li>
+<li><b>Search for real data.</b> Press Ctrl+F and search the file for the part number, any serial number from a printed sheet, or an orbit value. No match is found.</li>
+<li><b>Show that the password is required.</b> On a device that has not been set up (or after "Forget this device"), open the F-030 ICC page. It shows nothing until the shop password is entered, and a wrong password is refused.</li>
+<li><b>Show the records open normally once unlocked.</b> Enter the correct shop password. The burns, serial numbers and orbit values appear, and the printed sheet carries the part number at the top.</li>
+<li><b>Review the method (optional).</b> Open the file <code>icc.js</code> in the public repository HaganDesign/shop and find the section headed "encryption."</li>
+</ol>
+
+<h2>6. Revision history</h2>
+<div class="tbl"><table>
+<thead><tr><th>Rev</th><th>Date</th><th>Change</th><th>By</th></tr></thead>
+<tbody><tr><td>A</td><td>12/5/2026</td><td>First issue.</td><td></td></tr></tbody>
+</table></div>
+</article>
+</main>
+</body>
+</html>
