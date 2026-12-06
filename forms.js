@@ -24,7 +24,9 @@ window.shopBrand=function(S,legacy){ S=S||{}; legacy=legacy||{};
 window.formNav=function(el,rev,links){
   var here=(location.pathname.split("/").pop()||"index.html"), F=window.SHOP_FORMS||[], esc=function(s){return String(s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});};
   var cur=F.filter(function(f){return f.page===here;})[0];
-  el.innerHTML='<select class="formnav" aria-label="Switch to another form">'+F.map(function(f){return '<option value="'+esc(f.page)+'"'+(f===cur?" selected":"")+'>'+esc(f.id?f.id+"  "+f.name:f.name)+'</option>';}).join("")+'</select><span class="formrev">Rev '+esc(rev||"-")+'</span>';
+  el.innerHTML='<select class="formnav" aria-label="Switch to another form">'+F.map(function(f,i){   // a divider between the F-0xx forms and the shop tools below them
+    var line=(!f.id&&i>0&&F[i-1].id)?'<option disabled>\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500</option>':'';
+    return line+'<option value="'+esc(f.page)+'"'+(f===cur?" selected":"")+'>'+esc(f.id?f.id+"  "+f.name:f.name)+'</option>';}).join("")+'</select><span class="formrev">Rev '+esc(rev||"-")+'</span>';
   var s=el.querySelector("select");
   s.onchange=function(){ var p=s.value; if(p===here) return;
     if(window.formDirty&&window.formDirty()&&!confirm("Something typed here isn't saved yet. Leave this form anyway?")){ s.value=here; return; }
