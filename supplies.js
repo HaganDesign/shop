@@ -364,7 +364,10 @@ $("sAreaAdd").addEventListener("click",()=>{ const v=cleanName($("sAreaNew").val
 
 function fillArea(a,s){ $("s_area").innerHTML=areas().map(x=>`<option>${esc(x.name)}</option>`).join(""); if(a&&areas().some(x=>x.name===a)) $("s_area").value=a; fillShelf(s); }
 function fillShelf(s){ const A=areas().find(x=>x.name===$("s_area").value)||{shelves:[]};
-  $("s_shelf").innerHTML=`<option value="">(no shelf)</option>`+A.shelves.map(x=>`<option>${esc(x)}</option>`).join(""); $("s_shelf").value=s&&A.shelves.includes(s)?s:""; $("s_shelf").disabled=!A.shelves.length; }
+  $("s_shelf").innerHTML=`<option value="">(no shelf)</option>`+A.shelves.map(x=>`<option>${esc(x)}</option>`).join(""); $("s_shelf").value=s&&A.shelves.includes(s)?s:"";
+  // an area with no shelves hides the Shelf box and says where shelves come from
+  $("s_shelf").closest("label").hidden=!A.shelves.length;
+  $("sShelfHint").innerHTML=A.shelves.length?"":`${esc(A.name||"This area")} has no shelves, so items just go in the area. If it has shelves (the box rack by size, say), type them in the <b>Shelves</b> box under <b>Areas</b> below and they'll show up here.`; }
 $("s_area").addEventListener("change",()=>fillShelf());
 function fillBuyer(b){ $("s_buyer").innerHTML=`<option value="">(none yet)</option>`+buyers().map(x=>`<option>${esc(x.name)}</option>`).join(""); $("s_buyer").value=b&&buyers().some(x=>x.name===b)?b:""; }
 const F=["name","pn","vendor","unit"];
