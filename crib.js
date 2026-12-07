@@ -219,12 +219,12 @@ function renderRecords(){ fillPlaces($("rDrawer"),"Everywhere");
   const byId=Object.fromEntries(D.items.map(i=>[i.id,i]));
   const L=D.log.filter(e=>{ const it=byId[e.item]||e.snap||{}, day=dayOf(e.at);
     if(fr&&day<fr||to&&day>to) return false; if(dr&&!under(it.loc,dr)) return false;
-    if(q&&![e.by,e.job,it.pn,it.desc,KIND[e.kind]].join(" ").toLowerCase().includes(q)) return false; return true; }).slice().reverse();
+    if(q&&![e.by,e.job,it.pn,it.desc,it.loc,KIND[e.kind]].join(" ").toLowerCase().includes(q)) return false; return true; }).slice().reverse();
   const shown=ranged||q?L:L.slice(0,rLimit), n=L.length;
   $("rInfo").textContent=!D.log.length?"":`${n} entr${n===1?"y":"ies"}${ranged?` from ${fr?fmtDate(fr):"the first"} to ${to?fmtDate(to):"the latest"}`:""}, newest first.${shown.length<n?` Showing the newest ${shown.length}; pick dates to see a stretch.`:""}`;
   $("rBody").innerHTML=shown.length?shown.map(e=>{ const it=byId[e.item]||e.snap||{pn:"",desc:"(removed item)"};
     const what=e.kind==="count"?`Counted${e.was!=null?` (was ${e.was})`:""}`:KIND[e.kind]||e.kind;
-    return `<tr><td class="mono">${fmtWhen(e.at)}</td><td>${esc(e.by)}</td><td>${what}</td><td class="mono">${e.qty}</td><td>${label(it)}</td><td>${esc(e.job)}</td></tr>`; }).join(""):`<tr><td colspan="6" class="hint">${D.log.length?"Nothing matches.":"No activity yet."}</td></tr>`;
+    return `<tr><td class="mono">${fmtWhen(e.at)}</td><td>${esc(e.by)}</td><td>${what}</td><td class="mono">${e.qty}</td><td>${label(it)}${it.loc?`<span class="hint" style="display:block;margin:2px 0 0">${esc(it.loc)}</span>`:""}</td><td>${esc(e.job)}</td></tr>`; }).join(""):`<tr><td colspan="6" class="hint">${D.log.length?"Nothing matches.":"No activity yet."}</td></tr>`;
   $("rMore").innerHTML=shown.length<n?`<button type="button" class="btn alt small" id="rOlder">Show 50 older</button>`:"";
   if($("rOlder")) $("rOlder").onclick=()=>{ rLimit+=50; renderRecords(); }; }
 ["pFrom","pTo","rDrawer"].forEach(k=>$(k).addEventListener("change",renderRecords));
