@@ -228,6 +228,8 @@ async function itemAct(kind){ const it=D.items.find(x=>x.id===curId); if(!it) re
   const id=it.id, now=new Date().toISOString(); let n=0;
   if(kind==="count"){ if($("oCnt").value.trim()===""||!((n=Math.round(+$("oCnt").value))>=0)) return say($("oDMsg"),"bad","Enter how many are on the shelf, 0 or more."); }
   if(kind==="recv"){ if(!((n=Math.round(+$("oRecv").value))>0)) return say($("oDMsg"),"bad","Enter how many came in."); }
+  if(kind==="low"){ const B=buyers().find(b=>b.name===it.buyer), who=it.buyer&&B&&B.emails?it.buyer:"The shop alert address";
+    if(!confirm(`Mark ${it.name} running low?\n\n${who} gets an email about it.`)) return; }
   const ok=await commit(d=>{ const x=d.items.find(q=>q.id===id); if(!x) return false;
     if(kind==="count"){ d.log.push({id:uid(),item:id,kind,qty:n,was:x.counted?x.qty:null,by:sign,at:now}); x.qty=n; x.counted=true; x.flag=null; }
     if(kind==="recv"){ x.qty=(x.counted?x.qty:0)+n; x.counted=true; x.flag=null; d.log.push({id:uid(),item:id,kind,qty:n,by:sign,at:now,left:x.qty}); }
