@@ -247,13 +247,13 @@ function renderEntry(){
 }
 $("bDiff").addEventListener("change",()=>{ setDiff($("bDiff").checked); if(!$("bDiff").checked&&!editId){ const nb=nextBurn(); fillVals(expect(nb.spec,nb.k)); } });
 async function finishBurn(rt,note){ const ob=openBurn(); if(!ob) return; const id=ob.b.id, by=$("bFinSign").value.trim().toUpperCase()||mySign(), now=new Date().toISOString();
-  const ok=await commit(d=>{ for(const s of d.sets){ const b=s.burns.find(x=>x.id===id); if(b){ if(b.rt||b.noTime) return false; if(rt) b.rt=rt; else { b.noTime=true; b.note=[b.note,note].filter(Boolean).join(" / "); } b.rtBy=by; b.rtAt=now; return; } } return false; },
+  const ok=await commit(d=>{ for(const s of d.sets){ const b=s.burns.find(x=>x.id===id); if(b){ if(b.rt||b.noTime) return false; if(rt) b.rt=rt; else b.noTime=true; if(note) b.note=[b.note,note].filter(Boolean).join(" / "); b.rtBy=by; b.rtAt=now; return; } } return false; },
     rt?`ICC run time: ${ob.b.sn} ${rt} ${by}`:`ICC no time: ${ob.b.sn} ${by}`);
   if(ok==="skip"){ say($("bMsg"),"warn","Someone already closed that burn. Here's the latest."); renderEntry(); return; }
-  if(!ok) return; rtSet("bFinRT",""); $("bFinNote").value=""; document.querySelector("#bFinish details").open=false; window.scrollTo(0,0);
+  if(!ok) return; rtSet("bFinRT",""); $("bFinNote").value=""; $("bFinRtNote").value=""; document.querySelector("#bFinish details").open=false; window.scrollTo(0,0);
   say($("bMsg"),"good",rt?`Run time ${esc(rt)} saved for S/N ${esc(ob.b.sn)}.`:`S/N ${esc(ob.b.sn)} closed without a time.`); renderEntry();
   const s=curSet(); if(setFull(s)){ const fs=burnsSinceFilter(); await dialog("Set finished",`<p>That was burn ${s.spec.burns}. The next part starts a new set of ${I.spec.per} electrodes, back at orbit ${f4(I.spec.orbit)}.</p>${fs&&I.spec.filt&&fs.n>=I.spec.filt?`<p><b>Filters are due now.</b> Change them and log it on F-031 before the next burn.</p>`:""}`,[{t:"OK",v:0}]); } }
-$("bFinGo").addEventListener("click",()=>{ const rt=rtGet("bFinRT"); if(!rt||!rtOk(rt)) return say($("bMsg"),"bad","Enter the hours and minutes it ran (minutes 0 to 59)."); finishBurn(rt); });
+$("bFinGo").addEventListener("click",()=>{ const rt=rtGet("bFinRT"); if(!rt||!rtOk(rt)) return say($("bMsg"),"bad","Enter the hours and minutes it ran (minutes 0 to 59)."); finishBurn(rt,$("bFinRtNote").value.trim()); });
 ["bFinRTh","bFinRTm"].forEach(id=>$(id).addEventListener("keydown",e=>{ if(e.key==="Enter") $("bFinGo").click(); }));
 $("bFinNo").addEventListener("click",()=>{ const n=$("bFinNote").value.trim(); if(!n) return say($("bMsg"),"bad","Write what happened before closing it without a time."); finishBurn("",n); });
 function findBurn(id){ for(const s of I.sets){ const b=s.burns.find(x=>x.id===id); if(b) return {s,b}; } return null; }
@@ -429,7 +429,7 @@ function qrSvg(text){ const B=window.shopBrand(S,F); return window.shopQr(text,B
 $("sQr").addEventListener("click",()=>{ if(!adminOK) return; if(location.protocol==="file:") return say($("sMsg"),"bad","Open the log from its web address first; the code points at whatever address this page has.");
   $("printArea").innerHTML=`<div style="text-align:center;font-family:Arial,sans-serif;padding-top:.5in">${qrSvg(location.href.split(/[?#]/)[0])}<div style="font-size:20pt;font-weight:bold;margin-top:.15in">ICC Orbit Sheet</div><div style="font-size:12pt">P/N ${esc(I.pn)} &middot; scan to log a burn (${esc(I.form)})</div></div>`; window.print(); });
 
-window.formDirty=()=>!!($("bSN").value.trim()||$("bFinRTh").value.trim()||$("bFinRTm").value.trim()||$("bNote").value.trim()||editId);
+window.formDirty=()=>!!($("bSN").value.trim()||$("bFinRtNote").value.trim()||$("bFinRTh").value.trim()||$("bFinRTm").value.trim()||$("bNote").value.trim()||editId);
 function renderAll(){ const B=window.shopBrand(S,F); showBrand(B); if(F||S) LS.set("f031brand",JSON.stringify({company:B.company,logo:B.logo}));
   $("ttl").textContent=`ICC Orbit Sheet P/N ${I.pn}`; formNav($("formLine"),I.rev,I.mach?{"index.html":"?m="+encodeURIComponent(I.mach)}:null);
   renderEntry(); renderRecords(); renderSetup(); }
