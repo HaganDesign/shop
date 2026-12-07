@@ -72,6 +72,47 @@ async function refresh(quiet){
   if(busy||!TOKEN) return; try{ const {d,sha}=await pull(); if(sha!==SHA){ D=d; SHA=sha; renderAll(); } setSync(); }
   catch(e){ if(!quiet) failed(e); else setSync("Couldn't reach the log. Check the Wi-Fi."); }
 }
+// ---------- pictures ----------
+// A small picture of each item, kept in its own file (supplies-thumbs.json) so the counts file stays small and quick
+// to save. Each device keeps a copy and only downloads the file again when it has changed.
+const THUMB_PATH=(CFG&&CFG.suppliesThumbsPath)||"supplies-thumbs.json";
+let TH={}, THSHA=null, THET=null;
+try{ const c=JSON.parse(LS.get("f031supthumbs")||"null"); if(c&&c.t){ TH=c.t; THSHA=c.sha||null; THET=c.etag||null; } }catch(e){}
+const thPath=()=>encodeURIComponent(THUMB_PATH).replace(/%2F/g,"/")+`?ref=${encodeURIComponent(CFG.branch||"main")}`;
+const pic=(it,cls)=>it&&TH[it.id]?`<img class="${cls||"th"}" src="${TH[it.id]}" alt="">`
+  :(cls||"th")!=="thb"&&(cls||"th")!=="thp"&&Object.keys(TH).length?`<span class="${cls||"th"} none"></span>`:"";   // an empty square keeps names lined up once some items have pictures
+function keepThumbs(){ LS.set("f031supthumbs",JSON.stringify({sha:THSHA,etag:THET,t:TH})); }
+async function loadThumbs(){ try{
+  const r=await api(`contents/${thPath()}&t=${Date.now()}`,{cache:"no-store",headers:{...OBJ,...(THET?{"If-None-Match":THET}:{})}});
+  if(r.status===304) return;
+  if(r.status===404){ if(Object.keys(TH).length){ TH={}; THSHA=THET=null; keepThumbs(); renderAll(); } return; }
+  if(!r.ok) return;
+  const j=await r.json(); if(j.sha===THSHA){ THET=r.headers.get("ETag"); keepThumbs(); return; }
+  const d=JSON.parse(await jText(j)); TH=d.thumbs||{}; THSHA=j.sha; THET=r.headers.get("ETag"); keepThumbs(); renderAll();
+}catch(e){} }
+async function saveThumbNow(id,url,label){ busy=true; document.body.classList.add("busy"); setSync("Saving the picture...");
+  try{ for(let tries=0;tries<4;tries++){
+      let t=TH, sha=THSHA;
+      if(tries){ const r=await api(`contents/${thPath()}&t=${Date.now()}`,{cache:"no-store",headers:OBJ});
+        if(r.status===404){ t={}; sha=null; } else { if(r.status===401||r.status===403) throw Object.assign(new Error("auth"),{auth:true}); if(!r.ok) throw new Error("GitHub answered "+r.status); const j=await r.json(); t=JSON.parse(await jText(j)).thumbs||{}; sha=j.sha; } }
+      t={...t}; if(url) t[id]=url; else delete t[id];
+      const body={message:`Supplies picture: ${label}`,content:b64e(JSON.stringify({app:"Supplies pictures",v:1,thumbs:t})),branch:CFG.branch||"main"}; if(sha) body.sha=sha;
+      const r=await api(`contents/${encodeURIComponent(THUMB_PATH).replace(/%2F/g,"/")}`,{method:"PUT",body:JSON.stringify(body),headers:{"Content-Type":"application/json"}});
+      if(r.status===409||r.status===422) continue;
+      if(r.status===401||r.status===403) throw Object.assign(new Error("auth"),{auth:true});
+      if(!r.ok) throw new Error("GitHub answered "+r.status);
+      TH=t; THSHA=(await r.json()).content.sha; THET=null; keepThumbs(); setSync(); renderAll(); return true; }
+    throw new Error("The pictures file kept changing while saving. Try again.");
+  }catch(e){ failed(e); return false; }
+  finally{ busy=false; document.body.classList.remove("busy"); } }
+function saveThumb(id,url,label){ const p=saveChain.then(()=>saveThumbNow(id,url,label)); saveChain=p.catch(()=>{}); return p; }
+// shrink a photo to a 160 px square thumbnail, the whole item showing on white
+async function shrinkPic(file){
+  const img=await new Promise((ok,no)=>{ const u=URL.createObjectURL(file), im=new Image(); im.onload=()=>{ URL.revokeObjectURL(u); ok(im); }; im.onerror=()=>{ URL.revokeObjectURL(u); no(new Error("That file isn't a picture this browser can open.")); }; im.src=u; });
+  const S=160, w=img.naturalWidth, h=img.naturalHeight, k=S/Math.max(w,h), c=document.createElement("canvas"); c.width=c.height=S;
+  const g=c.getContext("2d"); g.fillStyle="#fff"; g.fillRect(0,0,S,S); g.drawImage(img,(S-w*k)/2,(S-h*k)/2,w*k,h*k);
+  return c.toDataURL("image/jpeg",0.78); }
+
 function failed(e){
   if(e&&e.auth){ TOKEN=null; LS.del("f031token"); showLock("The supplies list refused this device's key, probably because the key was changed. Enter the shop password again."); return; }
   setSync(`<span style="color:var(--bad)">Not saved: ${esc(e&&e.message||e)}. Nothing was lost on this screen; try again.</span>`);
@@ -93,7 +134,7 @@ async function adminHash(pw){ const A=CFG.admin, u=s=>Uint8Array.from(atob(s),c=
 function adminView(){ $("sAdminLock").hidden=adminOK; $("sAdmin").hidden=!adminOK; document.querySelectorAll(".adminOnly").forEach(e=>e.hidden=!adminOK); }
 function showLock(msg){ try{ const c=JSON.parse(LS.get("f031brand")||"null"); if(c&&!TOKEN){ SH=c; showBrand(); SH=null; } }catch(e){} $("app").hidden=true; $("lockScreen").hidden=false; say($("lkMsg"),msg?"warn":"",msg||""); setTimeout(()=>$("lkPw").focus(),50); }
 async function open_(){ $("lockScreen").hidden=true; $("app").hidden=false; setSync("Loading the log...");
-  try{ const {d,sha}=await pull(); D=d; SHA=sha; setSync(); renderAll(); pickFromLink();
+  try{ const {d,sha}=await pull(); D=d; SHA=sha; setSync(); renderAll(); pickFromLink(); loadThumbs();
     if(!D.items.length){ document.querySelector('nav button[data-tab="setup"]').click(); say($("sMsg"),"warn",adminOK?"First time here: add areas, buyers and items below.":"No supplies in the list yet. Unlock settings with the admin password to add them."); } }
   catch(e){ failed(e); } }
 $("sAdGo").addEventListener("click",async()=>{ const pw=$("sAdPw").value; if(!pw) return;
@@ -149,7 +190,7 @@ const qtyTxt=it=>it.counted?String(it.qty):"?";
 
 // ---------- supplies by area ----------
 const openK=new Set();
-const itemBtn=it=>`<button type="button" class="it${it.flag?" flag":isLow(it)?" low":""}" data-id="${esc(it.id)}"><span class="d">${label(it)}${tags(it)}<span class="hint">${esc([it.buyer&&"Buyer: "+it.buyer,it.vendor].filter(Boolean).join(" · "))}</span></span><span class="q">${qtyTxt(it)}<small>${esc(unitOf(it,it.qty))}</small></span></button>`;
+const itemBtn=it=>`<button type="button" class="it${it.flag?" flag":isLow(it)?" low":""}" data-id="${esc(it.id)}">${pic(it)}<span class="d">${label(it)}${tags(it)}<span class="hint">${esc([it.buyer&&"Buyer: "+it.buyer,it.vendor].filter(Boolean).join(" · "))}</span></span><span class="q">${qtyTxt(it)}<small>${esc(unitOf(it,it.qty))}</small></span></button>`;
 function renderEntry(){ const q=$("oFind").value.trim(), A=areas();
   if(!A.length){ $("oList").innerHTML=`<p class="hint">No areas set up yet. The admin adds them in Setup.</p>`; return; }
   if(A.length===1) openK.add(A[0].name);
@@ -171,7 +212,7 @@ $("oFind").addEventListener("input",renderEntry);
 let curId=null;
 function openItem(id){ const it=D.items.find(x=>x.id===id); if(!it) return; curId=id;
   const last=[...D.log].reverse().find(e=>e.item===id&&(e.kind==="count"||e.kind==="add"));
-  $("oItem").innerHTML=`<div class="big">${label(it)}${tags(it)}</div><div class="hint">${esc([where(it),it.buyer&&"Buyer: "+it.buyer,it.vendor].filter(Boolean).join(" · "))}</div>
+  $("oItem").innerHTML=`${pic(it,"thb")}<div class="big">${label(it)}${tags(it)}</div><div class="hint">${esc([where(it),it.buyer&&"Buyer: "+it.buyer,it.vendor].filter(Boolean).join(" · "))}</div>
     <div class="onhand${needs(it)?" low":""}"><b>${qtyTxt(it)}</b> ${esc(unitOf(it,it.qty))} on hand${it.min>0?` <span class="hint">(reorder at ${it.min})</span>`:""}</div>
     ${last?`<p class="hint">Last counted ${fmtDay(last.at)} by ${esc(last.by)}.</p>`:`<p class="hint">Never counted.</p>`}`;
   $("oLowTxt").innerHTML=it.flag?`Marked running low by <b>${esc(it.flag.by)}</b> on ${fmtDay(it.flag.at)}. ${it.buyer?esc(it.buyer)+" has":"The buyer has"} been told. A new count or delivery clears it.`:`No time to count? Let ${it.buyer?esc(it.buyer):"the buyer"} know it's getting low.`;
@@ -207,7 +248,7 @@ let cArea=null;
 function openCount(name){ cArea=name; const L=D.items.filter(i=>i.area===name).sort(byName);
   $("cHead").textContent="Count: "+name; let shelf=null;
   $("cRows").innerHTML=L.map(it=>{ const h=it.shelf!==shelf?`<h3 class="shelf">${esc(it.shelf||"")}</h3>`:""; shelf=it.shelf;
-    return `${it.shelf?h:""}<div class="ctrow"><span class="d">${label(it)}<span class="hint">now ${qtyTxt(it)} ${esc(unitOf(it,it.qty))}${it.min>0?` · reorder at ${it.min}`:""}</span></span><input type="number" min="0" step="1" inputmode="numeric" data-cid="${esc(it.id)}" aria-label="Count for ${esc(it.name)}"></div>`; }).join("");
+    return `${it.shelf?h:""}<div class="ctrow">${pic(it,"ths")}<span class="d">${label(it)}<span class="hint">now ${qtyTxt(it)} ${esc(unitOf(it,it.qty))}${it.min>0?` · reorder at ${it.min}`:""}</span></span><input type="number" min="0" step="1" inputmode="numeric" data-cid="${esc(it.id)}" aria-label="Count for ${esc(it.name)}"></div>`; }).join("");
   if(!$("cSign").value) $("cSign").value=mySign(); say($("cMsg")); $("cDlg").hidden=false; }
 function closeCount(){ $("cDlg").hidden=true; cArea=null; }
 $("cCancel").addEventListener("click",()=>{ if([...$("cRows").querySelectorAll("input")].some(i=>i.value.trim())&&!confirm("Close without saving these counts?")) return; closeCount(); });
@@ -230,8 +271,8 @@ function renderShop(){ const sel=$("bWho"), cur=sel.value||LS.get("f031supbuyer"
   const lastCount=id=>[...D.log].reverse().find(e=>e.item===id&&(e.kind==="count"||e.kind==="add"||e.kind==="recv"));
   const why=it=>[it.flag?`Running low (${esc(it.flag.by)} ${fmtDay(it.flag.at)})`:"",isLow(it)?`At or below the reorder point (${it.min})`:""].filter(Boolean).join("; ");
   const lastTxt=it=>{ const e=lastCount(it.id); return e?`counted ${fmtDay(e.at)} by ${esc(e.by)}`:"never counted"; };
-  const card=(it,need)=>`<div class="ctrow"><span class="d">${label(it)}<span class="hint">${esc([where(it),!who&&it.buyer,it.vendor&&"buy at "+it.vendor].filter(Boolean).join(" · "))}</span><span class="hint"${need?' style="color:var(--bad)"':""}>${need?why(it):lastTxt(it)+(it.min>0?` · reorder at ${it.min}`:"")}</span></span><span class="q mono" style="text-align:right;font-size:20px;font-weight:bold;min-width:64px">${qtyTxt(it)}<small style="display:block;font-size:11px;font-weight:normal;color:var(--soft)">${esc(unitOf(it,it.qty))}</small></span></div>`;
-  const ptab=(L,need)=>`<table class="plog"><thead><tr><th>Item</th><th>Where</th><th>On hand</th><th>Reorder at</th><th>${need?"Why":"Last counted"}</th><th>Buy at</th></tr></thead><tbody>${L.map(it=>`<tr><td>${label(it)}</td><td>${esc(where(it))}</td><td>${qtyTxt(it)} ${esc(unitOf(it,it.qty))}</td><td>${it.min||""}</td><td>${need?why(it):lastTxt(it)}</td><td>${esc(it.vendor)}</td></tr>`).join("")}</tbody></table>`;
+  const card=(it,need)=>`<div class="ctrow">${pic(it,"ths")}<span class="d">${label(it)}<span class="hint">${esc([where(it),!who&&it.buyer,it.vendor&&"buy at "+it.vendor].filter(Boolean).join(" · "))}</span><span class="hint"${need?' style="color:var(--bad)"':""}>${need?why(it):lastTxt(it)+(it.min>0?` · reorder at ${it.min}`:"")}</span></span><span class="q mono" style="text-align:right;font-size:20px;font-weight:bold;min-width:64px">${qtyTxt(it)}<small style="display:block;font-size:11px;font-weight:normal;color:var(--soft)">${esc(unitOf(it,it.qty))}</small></span></div>`;
+  const ptab=(L,need)=>`<table class="plog"><thead><tr><th>Item</th><th>Where</th><th>On hand</th><th>Reorder at</th><th>${need?"Why":"Last counted"}</th><th>Buy at</th></tr></thead><tbody>${L.map(it=>`<tr><td>${pic(it,"thp")}${label(it)}</td><td>${esc(where(it))}</td><td>${qtyTxt(it)} ${esc(unitOf(it,it.qty))}</td><td>${it.min||""}</td><td>${need?why(it):lastTxt(it)}</td><td>${esc(it.vendor)}</td></tr>`).join("")}</tbody></table>`;
   const N=mine.filter(needs), R=mine.filter(i=>!needs(i));
   $("bNeed").innerHTML=N.length?N.map(i=>card(i,true)).join(""):`<p class="hint">Nothing needs buying${who?" for "+esc(who==="~"?"items with no buyer":who):""} right now.</p>`;
   $("bRest").innerHTML=R.length?R.map(i=>card(i,false)).join(""):`<p class="hint">Nothing else.</p>`;
@@ -332,7 +373,17 @@ function editItem(id){ const it=id?D.items.find(x=>x.id===id):null; sId=it?it.id
   const prev=D.items[D.items.length-1]||{};
   fillArea(it?it.area:prev.area, it?it.shelf:prev.shelf); fillBuyer(it?it.buyer:prev.buyer);
   $("s_min").value=it&&it.min?it.min:""; $("sNewQtyRow").hidden=!!it; $("sDel").hidden=!it; $("sNewQty").value="";
+  showPicEdit(it);
   $("sEdit").hidden=false; say($("sEMsg")); renderSetup(); $("sEdit").scrollIntoView({behavior:"smooth",block:"start"}); }
+function showPicEdit(it){ $("sPicPrev").innerHTML=it&&TH[it.id]?pic(it,"thb"):`<div class="thb none">No picture</div>`;
+  $("sPicBtns").hidden=!it; $("sPicDel").hidden=!(it&&TH[it.id]); $("sPicHint").textContent=it?"A photo of the actual box on the shelf works best. It's shrunk to a small square, so shoot it close.":"Save the item first, then add its picture."; }
+$("sPicFile").addEventListener("change",async()=>{ const f=$("sPicFile").files[0]; $("sPicFile").value=""; if(!f||!adminOK) return;
+  const it=D.items.find(x=>x.id===sId); if(!it) return;
+  let url; try{ url=await shrinkPic(f); }catch(e){ return say($("sEMsg"),"bad",esc(e.message)); }
+  if(await saveThumb(it.id,url,it.name)){ showPicEdit(it); say($("sEMsg"),"good","Picture saved."); } });
+$("sPicDel").addEventListener("click",async()=>{ const it=D.items.find(x=>x.id===sId); if(!it||!TH[it.id]) return;
+  if(!confirm(`Remove the picture for ${plain(it)}?`)) return;
+  if(await saveThumb(it.id,null,it.name+" (removed)")){ showPicEdit(it); say($("sEMsg"),"good","Picture removed."); } });
 function closeEdit(){ sId=null; $("sEdit").hidden=true; renderSetup(); }
 $("sNew").addEventListener("click",()=>{ if(!adminOK) return adminView(); if(!areas().length) return say($("sMsg"),"bad","Add an area first (under Areas below)."); editItem(null); });
 $("sClose").addEventListener("click",closeEdit);
@@ -349,7 +400,7 @@ $("sSave").addEventListener("click",async()=>{ if(!adminOK) return adminView();
 $("sDel").addEventListener("click",async()=>{ const it=D.items.find(x=>x.id===sId); if(!it) return;
   if(!confirm(`Remove ${plain(it)} from the list? Its past activity stays in the log.`)) return;
   const id=it.id, snap={name:it.name,pn:it.pn,area:it.area,shelf:it.shelf}, sign=mySign()||"ADMIN", now=new Date().toISOString();
-  if(await commit(d=>{ const x=d.items.find(q=>q.id===id); if(!x) return false; d.items=d.items.filter(q=>q.id!==id); d.log.forEach(e=>{ if(e.item===id) e.snap=snap; }); d.log.push({id:uid(),item:id,kind:"remove",qty:x.counted?x.qty:"",by:sign,at:now,snap}); d.deleted.push(id); },`Supplies remove: ${plain(it)}`)){ closeEdit(); say($("sMsg"),"good","Removed."); } });
+  if(await commit(d=>{ const x=d.items.find(q=>q.id===id); if(!x) return false; d.items=d.items.filter(q=>q.id!==id); d.log.forEach(e=>{ if(e.item===id) e.snap=snap; }); d.log.push({id:uid(),item:id,kind:"remove",qty:x.counted?x.qty:"",by:sign,at:now,snap}); d.deleted.push(id); },`Supplies remove: ${plain(it)}`)){ if(TH[id]) saveThumb(id,null,plain(it)+" (item removed)"); closeEdit(); say($("sMsg"),"good","Removed."); } });
 
 // paste a list: Name | Item # | Area | Shelf | Counted in | On hand | Reorder at | Buyer | Where bought
 function parseBulk(txt){ const rows=[], bad=[];
