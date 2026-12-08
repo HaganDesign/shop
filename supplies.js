@@ -327,7 +327,7 @@ function renderSetup(){ adminView(); $("sSign").value=mySign(); formNav($("formL
   $("sList").querySelectorAll("[data-sid]").forEach(b=>b.addEventListener("click",()=>editItem(b.dataset.sid)));
   $("sVendors").innerHTML=[...new Set(D.items.map(i=>i.vendor).filter(Boolean))].sort(natural).map(v=>`<option value="${esc(v)}">`).join("");
   $("sUnits").innerHTML=[...new Set(["box","case","roll","pack","bag","bottle","sleeve","carton","each",...D.items.map(i=>i.unit).filter(Boolean)])].map(v=>`<option value="${esc(v)}">`).join("");
-  renderBuyers(); renderAreas();
+  renderBuyers(); renderAreas(); renderLinks();
   if(sId!==null){ const it=D.items.find(x=>x.id===sId); if(sId&&!it) return closeEdit(); $("sEditHead").innerHTML=it?`${label(it)} <span class="hint">&middot; ${qtyTxt(it)} on hand</span>`:"New item"; } }
 $("sFind").addEventListener("input",renderSetup);
 
@@ -447,6 +447,12 @@ $("sQr").addEventListener("click",()=>{ if(!adminOK) return;
   if(!areas().length) return say($("sMsg"),"bad","Add an area first.");
   $("printArea").innerHTML=`<div class="qrs">${areas().map(a=>`<div class="qc">${qrSvg(pageUrl()+"?a="+encodeURIComponent(a.name))}<div class="qn">${esc(a.name)}</div><div class="qt">Scan to count supplies or report one running low</div></div>`).join("")}</div>`;
   window.print(); });
+const areaLink=a=>pageUrl()+"?a="+encodeURIComponent(a);
+function renderLinks(){ $("sLinks").innerHTML=!areas().length?`<p class="hint">Add an area first.</p>`
+  :areas().map(a=>`<div class="item"><span class="d"><b>${esc(a.name)}</b><span class="hint" style="display:block;word-break:break-all">${esc(areaLink(a.name))}</span></span><button type="button" class="btn alt small" data-link="${esc(a.name)}">Copy link</button></div>`).join(""); }
+$("sLinks").addEventListener("click",async e=>{ const b=e.target.closest("[data-link]"); if(!b) return; const url=areaLink(b.dataset.link);
+  try{ await navigator.clipboard.writeText(url); say($("sLinkMsg"),"good",`Copied the link for <b>${esc(b.dataset.link)}</b>. Paste it into a text or email.`); }
+  catch(_){ window.prompt("Copy this link:",url); } });
 function pickFromLink(){ const a=new URLSearchParams(location.search).get("a"); if(!a||!areas().some(x=>x.name===a)) return;
   openK.clear(); openK.add(a); renderEntry(); const el=[...$("oList").querySelectorAll("details")].find(x=>x.dataset.k===a); if(el) el.scrollIntoView({block:"start"}); }
 
