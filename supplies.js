@@ -377,9 +377,10 @@ function editItem(id){ const it=id?D.items.find(x=>x.id===id):null; sId=it?it.id
   F.forEach(k=>$("s_"+k).value=it?(it[k]||""):"");
   const prev=D.items[D.items.length-1]||{};
   fillArea(it?it.area:prev.area, it?it.shelf:prev.shelf); fillBuyer(it?it.buyer:prev.buyer);
-  $("s_min").value=it&&it.min?it.min:""; $("sNewQtyRow").hidden=!!it; $("sDel").hidden=!it; $("sNewQty").value="";
+  $("s_min").value=it&&it.min?it.min:""; $("sDel").hidden=!it; $("sNewQty").value=""; qtyLbl(it);
   showPicEdit(it);
   $("sEdit").hidden=false; say($("sEMsg")); renderSetup(); $("sEdit").scrollIntoView({behavior:"smooth",block:"start"}); }
+function qtyLbl(it){ $("sQtyLbl").textContent=!it?"On hand now (blank if not counted yet)":it.counted?`Count now (blank keeps it at ${it.qty})`:"On hand now (not counted yet, blank leaves it that way)"; }
 function showPicEdit(it){ $("sPicPrev").innerHTML=it&&TH[it.id]?pic(it,"thb"):`<div class="thb none">No picture</div>`;
   $("sPicBtns").hidden=!it; $("sPicDel").hidden=!(it&&TH[it.id]); $("sPicHint").textContent=it?"A photo of the actual box on the shelf works best. It's shrunk to a small square, so shoot it close.":"Save the item first, then add its picture."; }
 $("sPicFile").addEventListener("change",async()=>{ const f=$("sPicFile").files[0]; $("sPicFile").value=""; if(!f||!adminOK) return;
@@ -398,7 +399,13 @@ $("sSave").addEventListener("click",async()=>{ if(!adminOK) return adminView();
   if(!v.name) return say($("sEMsg"),"bad","Enter a name.");
   if(!v.area) return say($("sEMsg"),"bad","Pick an area.");
   const sign=mySign()||"ADMIN", now=new Date().toISOString();
-  if(sId){ const id=sId; if(await commit(d=>{ const x=d.items.find(q=>q.id===id); if(!x) return false; Object.assign(x,v,{min}); },`Supplies setup: ${v.name}`)) say($("sEMsg"),"good","Saved."); return; }
+  if(sId){ const id=sId, t=$("sNewQty").value.trim(), n=Math.round(+t); if(t&&!(n>=0)) return say($("sEMsg"),"bad","The count has to be 0 or more, or blank.");
+    if(await commit(d=>{ const x=d.items.find(q=>q.id===id); if(!x) return false; Object.assign(x,v,{min});
+      if(t){ d.log.push({id:uid(),item:id,kind:"count",qty:n,was:x.counted?x.qty:null,by:sign,at:now}); x.qty=n; x.counted=true; x.flag=null; } },`Supplies setup: ${v.name}${t?" count "+n+" "+sign:""}`)){
+      const x=D.items.find(q=>q.id===id); $("sNewQty").value=""; qtyLbl(x);
+      if(!t||!x) say($("sEMsg"),"good","Saved.");
+      else say($("sEMsg"),isLow(x)?"warn":"good",`Saved. <b>${x.qty} ${esc(unitOf(x,x.qty))} on hand.</b>${isLow(x)?` That's at or below the reorder point (${x.min}), so ${x.buyer?esc(x.buyer):"the buyer"} gets an email.`:""}`); }
+    return; }
   if(D.items.some(i=>i.name.toLowerCase()===v.name.toLowerCase()&&i.area===v.area&&(i.shelf||"")===v.shelf)) return say($("sEMsg"),"bad","That item is already in that spot.");
   const t=$("sNewQty").value.trim(), q0=Math.round(+t); if(t&&!(q0>=0)) return say($("sEMsg"),"bad","On hand has to be 0 or more, or blank.");
   const id=uid(); if(await commit(d=>{ d.items.push(Object.assign({id,qty:t?q0:0,counted:!!t,min,flag:null,at:now},v)); d.log.push({id:uid(),item:id,kind:"add",qty:t?q0:"",by:sign,at:now}); },`Supplies add: ${v.name}`)){ editItem(id); say($("sEMsg"),"good","Added."); } });
