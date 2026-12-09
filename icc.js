@@ -229,7 +229,8 @@ function renderEntry(){
   else if(lowAt()&&h.qty<=lowAt()) ban+=`<div class="banner warn"><b>Order electrodes.</b> ${h.qty} on hand, ${Math.floor(h.qty/I.spec.per)} set${Math.floor(h.qty/I.spec.per)===1?"":"s"} left (the reorder point is ${I.lowSets}). Let the admin know.</div>`;
   $("bBanner").innerHTML=ban; $("bTally").innerHTML=tallyHtml();
   if(editId){ const {s,b}=findBurn(editId)||{}; if(!s) return stopEdit();
-    $("bHead").innerHTML=`<b>Editing burn ${s.burns.indexOf(b)+1} of set ${setNo(s)}</b><span class="hint">Change what you need and tap Save changes.</span>`; $("bNew").hidden=true; $("bChipBox").hidden=true; $("bFinish").hidden=true; $("bForm").hidden=false; $("rcBox").hidden=true; return; }
+    $("bHead").innerHTML=`<b>Editing burn ${s.burns.indexOf(b)+1} of set ${setNo(s)}</b><span class="hint">Change what you need and tap Save changes.</span>`; $("bNew").hidden=true; $("bChipBox").hidden=true; $("bFinish").hidden=true; $("bForm").hidden=false; $("rcBox").hidden=true; $("bOp5").hidden=true; return; }
+  $("bOp5").hidden=false;
   const ob=openBurn();
   $("bFinish").hidden=!ob; $("bForm").hidden=!!ob; $("rcBox").hidden=!!ob; if(ob){ $("bNew").hidden=true; $("bChipBox").hidden=true; }
   if(ob){ const k=ob.s.burns.length;
