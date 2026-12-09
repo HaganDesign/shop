@@ -178,6 +178,31 @@ function eHand(){ const b=eBase(), day=dayOf(b.at); let recv=0, scrap=0, used=0,
   I.stockLog.forEach(e=>{ if(e.at<=b.at) return; if(e.kind==="recv") recv+=e.qty; if(e.kind==="scrap") scrap+=e.qty; if(e.kind==="chip") found+=e.qty; if(e.kind==="vendor") sent+=e.qty; });
   I.sets.forEach(s=>{ const first=s.burns[0]; if(s.at>b.at&&(!first||first.date>=day)){ sets++; used+=s.per||s.spec.per; chip+=s.chip||0; } });
   return {qty:b.qty+recv-used-chip-found-scrap, pile:b.chipped+chip+found-sent, base:b,recv,scrap,sets,used,chip,found,sent}; }
+// Parts waiting to be cut: the last parts count + deliveries since - parts started since.
+// Every new burn is one part loaded (re-cuts aren't new parts). null until the first count.
+function pHand(){ const c=I.stockLog.filter(e=>e.kind==="pcount").sort((x,y)=>x.at<y.at?-1:1).pop(); if(!c) return null;
+  let recv=0, started=0; I.stockLog.forEach(e=>{ if(e.kind==="precv"&&e.at>c.at) recv+=e.qty; });
+  I.sets.forEach(s=>s.burns.forEach(b=>{ if(b.at>c.at) started++; }));
+  return {qty:c.qty+recv-started, base:c, recv, started}; }
+function renderParts(){ const p=pHand(), ob=openBurn(), fmt=iso=>{ const d=new Date(iso); return `${d.getMonth()+1}/${d.getDate()} ${d.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}`; };
+  const left=p?Math.max(0,p.qty):0, plog=I.stockLog.filter(e=>e.kind==="pcount"||e.kind==="precv").sort((x,y)=>x.at<y.at?1:-1).slice(0,6);
+  const line=!p?`<b>Parts waiting:</b> not counted yet. Count the parts on the floor below to start keeping track.`
+    :`<b>${left} part${left===1?"":"s"} waiting to be cut</b>${ob?` + 1 in the machine = <b>${left+1} left</b>`:""}<span class="hint" style="display:block">Counted ${p.base.qty} on ${fmt(p.base.at)} by ${esc(p.base.by)}${p.recv?`, +${p.recv} came in`:""}${p.started?`, ${p.started} loaded since`:""}.</span>`
+      +(p.qty<0?`<span class="hint" style="display:block;color:var(--bad)">More parts were loaded than counted. Count the parts again.</span>`:!left&&!ob?`<span class="hint" style="display:block">No parts waiting, by the count.</span>`:"");
+  $("bParts").innerHTML=`<div class="stockcard" style="margin:0 0 12px">${line}
+    <details id="bPartsBox"${p?"":" open"}><summary style="cursor:pointer;font-size:14px;color:var(--acc);margin-top:6px">Count parts or log a delivery</summary>
+      <div class="row3"><label class="f">Parts on the floor, not cut yet<input type="number" min="0" step="1" id="pCnt" inputmode="numeric" placeholder="how many"></label><button type="button" class="btn alt small" id="pCntGo">Set count</button></div>
+      <div class="hint" style="margin:-4px 0 10px">Count the parts waiting to be cut. Don't count the one in the machine.</div>
+      <div class="row3"><label class="f">Parts that came in<input type="number" min="1" step="1" id="pIn" inputmode="numeric" placeholder="how many"></label><button type="button" class="btn alt small" id="pInGo">Add</button></div>
+      ${plog.length?`<details><summary class="hint" style="cursor:pointer">Recent counts and deliveries</summary>${plog.map(e=>`<div class="hint">${fmt(e.at)} &middot; ${e.kind==="pcount"?`counted ${e.qty}`:`${e.qty} came in`} &middot; ${esc(e.by)}</div>`).join("")}</details>`:""}
+      <div id="pMsg"></div></details></div>`;
+  const n=id=>Math.round(+$(id).value), who=()=>mySign()||"?", now=()=>new Date().toISOString();
+  $("pCntGo").onclick=async()=>{ const q=n("pCnt"); if($("pCnt").value===""||!(q>=0)) return say($("pMsg"),"bad","Enter how many parts are waiting to be cut (0 or more).");
+    if(p&&q!==left&&!confirm(`The log shows ${left} waiting. Set it to ${q}, as counted? Everything from now on counts from here.`)) return;
+    if(await commit(d=>{ d.stockLog.push({id:uid(),kind:"pcount",qty:q,at:now(),by:who()}); },`ICC parts: counted ${q} waiting`)){ $("bPartsBox").open=false; renderEntry(); } };
+  $("pInGo").onclick=async()=>{ const q=n("pIn"); if(!(q>0)) return say($("pMsg"),"bad","Enter how many parts came in.");
+    if(await commit(d=>{ d.stockLog.push({id:uid(),kind:"precv",qty:q,at:now(),by:who()}); },`ICC parts: ${q} came in`)){ $("bPartsBox").open=false; renderEntry(); } };
+}
 const lastVendor=()=>I.stockLog.filter(e=>e.kind==="vendor").sort((x,y)=>x.at<y.at?-1:1).pop()||null;
 // filters: burns on the ICC machine since its last F-031 filter change
 function lastFilter(){ if(!F||!I.mach) return null; const others=F.others||[];
@@ -228,6 +253,7 @@ function renderEntry(){
   if(h.qty<(I.spec.per||8)) ban+=`<div class="banner bad">Only ${h.qty} electrodes on hand, less than one set. Tell the admin.</div>`;
   else if(lowAt()&&h.qty<=lowAt()) ban+=`<div class="banner warn"><b>Order electrodes.</b> ${h.qty} on hand, ${Math.floor(h.qty/I.spec.per)} set${Math.floor(h.qty/I.spec.per)===1?"":"s"} left (the reorder point is ${I.lowSets}). Let the admin know.</div>`;
   $("bBanner").innerHTML=ban; $("bTally").innerHTML=tallyHtml();
+  const pOpen=$("bPartsBox")&&$("bPartsBox").open; renderParts(); if(pOpen&&$("bPartsBox")) $("bPartsBox").open=true;
   if(editId){ const {s,b}=findBurn(editId)||{}; if(!s) return stopEdit();
     $("bHead").innerHTML=`<b>Editing burn ${s.burns.indexOf(b)+1} of set ${setNo(s)}</b><span class="hint">Change what you need and tap Save changes.</span>`; $("bNew").hidden=true; $("bChipBox").hidden=true; $("bFinish").hidden=true; $("bForm").hidden=false; $("rcBox").hidden=true; $("bOp5").hidden=true; return; }
   $("bOp5").hidden=false;
@@ -370,7 +396,7 @@ function renderSetup(){ adminView(); $("sSign").value=mySign(); if(!adminOK) ret
   $("sBurns").value=I.spec.burns; $("sPer").value=I.spec.per; $("sFilt").value=I.spec.filt;
   const ms=(F&&F.machines)||[]; $("sMachF").innerHTML=`<option value="">Pick the ICC machine</option>`+ms.map(m=>`<option value="${esc(m.id)}"${m.id===I.mach?" selected":""}>${esc(m.name)}</option>`).join("");
   const h=eHand(), fmt=iso=>{ const d=new Date(iso); return `${d.getMonth()+1}/${d.getDate()}/${d.getFullYear()}`; }, per=I.spec.per, box=I.boxSets||12;
-  const log=I.stockLog.slice().sort((x,y)=>x.at<y.at?1:-1).slice(0,8), lv=lastVendor(), CL=chipList(lv&&lv.at>h.base.at?lv.at:h.base.at);
+  const log=I.stockLog.filter(e=>e.kind!=="pcount"&&e.kind!=="precv").sort((x,y)=>x.at<y.at?1:-1).slice(0,8), lv=lastVendor(), CL=chipList(lv&&lv.at>h.base.at?lv.at:h.base.at);
   if(h.base.chipped&&!(lv&&lv.at>h.base.at)) CL.unshift({at:h.base.at,date:dayOf(h.base.at),qty:h.base.chipped,by:h.base.by,where:"Already held at the physical count"});
   const since=[h.recv?`+${h.recv} received`:"",h.sets?`-${h.used} in ${h.sets} new set${h.sets===1?"":"s"}`:"",h.chip+h.found?`-${h.chip+h.found} chipped`:"",h.scrap?`-${h.scrap} other scrap`:""].filter(Boolean).join(", ");
   const calc=(p)=>`<span class="hint" id="${p}Tot"></span>`;
