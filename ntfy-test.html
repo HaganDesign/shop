@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Notification test</title>
+<style>
+body{font-family:system-ui,Arial,sans-serif;max-width:480px;margin:20px auto;padding:0 16px;color:#1b1f24}
+h1{font-size:22px}p{line-height:1.45}
+label{display:block;font-weight:600;margin:14px 0 4px}
+input,select{width:100%;box-sizing:border-box;font-size:16px;padding:10px;border:1px solid #b8c0c8;border-radius:8px}
+.pw{display:flex;gap:6px}.pw input{flex:1}.pw button{border:1px solid #b8c0c8;background:#fff;border-radius:8px;padding:0 12px;font-size:15px}
+button.btn{display:block;width:100%;background:#1f5f99;color:#fff;border:0;padding:14px;border-radius:10px;margin:12px 0 0;font-size:17px}
+button.alt{background:#fff;color:#1f5f99;border:2px solid #1f5f99}
+.hint{color:#555;font-size:14px}#msg{margin-top:14px;padding:10px;border-radius:8px;display:none}
+#msg.good{display:block;background:#e7f4ea;color:#1e5b2e}#msg.bad{display:block;background:#fbe9e7;color:#8a2a1e}
+</style></head><body>
+<h1>Notification test</h1>
+<p class="hint">Sends a test notice to your ntfy topic. The topic and token are saved only on this device.</p>
+
+<label for="tp">Topic</label>
+<input id="tp" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="your topic name">
+
+<label for="tk">Access token <span class="hint">(only if your topic needs one to send)</span></label>
+<div class="pw"><input id="tk" type="password" autocomplete="off" spellcheck="false" placeholder="tk_..."><button type="button" id="eye" aria-label="Show or hide the token">Show</button></div>
+
+<label for="pr">Priority</label>
+<select id="pr"><option value="4">High</option><option value="5">Urgent (max)</option><option value="3">Normal</option></select>
+
+<button class="btn" id="go1">Send in 1 minute</button>
+<button class="btn alt" id="go0">Send now</button>
+<div id="msg" role="status"></div>
+<p class="hint">After "Send in 1 minute" you can lock your phone or close this page. The notice is held on ntfy's server and sent on time.</p>
+
+<script>
+const $=id=>document.getElementById(id);
+try{ $("tp").value=localStorage.getItem("ntfyTopic")||""; $("tk").value=localStorage.getItem("ntfyToken")||""; $("pr").value=localStorage.getItem("ntfyPri")||"4"; }catch(e){}
+$("eye").onclick=()=>{ const t=$("tk"); t.type=t.type==="password"?"text":"password"; $("eye").textContent=t.type==="password"?"Show":"Hide"; };
+const say=(k,t)=>{ const m=$("msg"); m.className=k; m.textContent=t; };
+async function send(delay){
+  const topic=$("tp").value.trim(), token=$("tk").value.trim(), pri=$("pr").value;
+  if(!/^[A-Za-z0-9_-]{1,64}$/.test(topic)) return say("bad","Enter the topic name (letters, numbers, - and _ only).");
+  try{ localStorage.setItem("ntfyTopic",topic); localStorage.setItem("ntfyToken",token); localStorage.setItem("ntfyPri",pri); }catch(e){}
+  const h={"Title":"ICC test","Priority":pri,"Tags":"rotating_light"}; if(delay) h["Delay"]=delay; if(token) h["Authorization"]="Bearer "+token;
+  say("good","Sending...");
+  try{ const r=await fetch("https://ntfy.sh/"+encodeURIComponent(topic),{method:"POST",headers:h,body:delay?"Test: time to move the flush hose (sent with a 1 minute delay).":"Test: sent right away."});
+    if(r.ok){ const when=new Date(Date.now()+(delay?60000:0)); say("good",delay?`Sent. It should arrive about ${when.toLocaleTimeString([],{hour:"numeric",minute:"2-digit",second:"2-digit"})}.`:"Sent. It should arrive in a few seconds."); }
+    else if(r.status===401||r.status===403) say("bad","ntfy refused it ("+r.status+"). The topic needs an access token, or the token is wrong.");
+    else if(r.status===429) say("bad","ntfy says too many messages. Wait a minute and try again.");
+    else say("bad","ntfy answered "+r.status+": "+(await r.text()).slice(0,150));
+  }catch(e){ say("bad","Couldn't reach ntfy.sh. Check the internet connection."); }
+}
+$("go1").onclick=()=>send("1m"); $("go0").onclick=()=>send("");
+</script>
+</body></html>
