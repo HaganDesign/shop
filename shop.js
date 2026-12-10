@@ -57,7 +57,7 @@ async function commitNow(op,msg){
   try{
     for(let tries=0;tries<4;tries++){
       let d,sha; if(tries){ const p=await pull(); d=p.d; sha=p.sha; F=p.f||F; } else { d=JSON.parse(JSON.stringify(I)); sha=SHA; }
-      if(op(d)===false) return "skip";
+      const snap=window.devBefore?window.devBefore(d):null; if(op(d)===false) return "skip"; if(snap) window.devStamp(snap,d);
       const ns=await push(d,sha,msg);
       if(ns){ I=d; SHA=ns; setSync(); renderAll(); return true; }
     }
@@ -113,12 +113,23 @@ function renderAll(){ const B=window.shopBrand(S||I,F); showBrand(B); LS.set("f0
   if(migrated) Object.assign(I,fromF031());
   $("sMig").innerHTML=migrated?`<div class="msg warn">These came from the F-031 Setup. Change anything here (or tap <a href="#" id="sMigSave">save as shop settings</a>) and they become the shop-wide settings.</div>`:"";
   const ms=$("sMigSave"); if(ms) ms.onclick=ev=>{ ev.preventDefault(); save({}, "Shop settings: start from F-031"); };
-  $("sCo").value=I.company||"";
+  $("sCo").value=I.company||""; renderDevs();
   $("sLogoClear").hidden=!I.logo; $("sLogoPrev").innerHTML=I.logo?`<img src="${I.logo}" alt="Current logo"><span class="hint">Current logo</span>`:`<span class="hint">No logo yet. PNG with a transparent background looks best.</span>`;
   $("sShape").innerHTML=[["square","Rounded square"],["circle","Circle"]].map(([k,t])=>`<button type="button" class="chip${(I.qrShape||"square")===k?" on":""}" data-sh="${k}">${t}</button>`).join("");
   $("sShape").querySelectorAll("[data-sh]").forEach(b=>b.addEventListener("click",()=>save({qrShape:b.dataset.sh},`Shop settings: QR logo ${b.dataset.sh}`)));
   const base=location.href.split(/[?#]/)[0].replace(/shop\.html$/,"");
   $("sQrPrev").innerHTML=I.logo?window.shopQr(base+"index.html?m=preview",I.logo,"",I.qrShape)+`<span class="hint">Preview. Scan it with your phone to check.</span>`:`<span class="hint">Add a logo to see the QR preview.</span>`; }
+function renderDevs(){ const D=I.devices||{}, me=window.shopDevice(), codes=Object.keys(D).sort();
+  $("sDevMe").textContent=me+(D[me]?` (${D[me]})`:"");
+  $("sDevs").innerHTML=codes.length?codes.map(c=>`<div class="devrow"><b>${esc(c)}</b><span>${esc(D[c])}${c===me?' <span class="hint">(this device)</span>':""}</span><button type="button" class="btn alt small" data-devdel="${esc(c)}">Remove</button></div>`).join("")
+    :`<p class="hint">No devices named yet. Read the code off the top of a form on each phone or computer and name it below.</p>`;
+  $("sDevs").querySelectorAll("[data-devdel]").forEach(b=>b.onclick=()=>{ const c=b.dataset.devdel; if(!confirm(`Remove the name for ${c}? Its entries will show the code only.`)) return;
+    save({devices:Object.fromEntries(Object.entries(I.devices||{}).filter(([k])=>k!==c))},`Shop settings: device ${c} unnamed`); });
+  if(!$("sDevCode").value) $("sDevCode").placeholder=me; }
+$("sDevAdd").addEventListener("click",()=>{ const c=$("sDevCode").value.trim().toUpperCase(), n=$("sDevName").value.trim();
+  if(!/^[A-Z0-9]{4,8}$/.test(c)) return say($("sMsg"),"bad","Enter the device code as shown at the top of a form, like K7Q2.");
+  if(!n) return say($("sMsg"),"bad","Enter a name for that device, like Mike's phone or Shop PC.");
+  save({devices:Object.assign({},I.devices||{},{[c]:n})},`Shop settings: device ${c} named`).then(ok=>{ if(ok===true){ $("sDevCode").value=""; $("sDevName").value=""; say($("sMsg"),"good",`Saved: ${esc(c)} is ${esc(n)}.`); } }); });
 function save(patch,msg){ if(!adminOK) return; const carry=migrated?fromF031():{};
   return commit(d=>{ Object.assign(d,carry,patch); },msg); }
 $("sCo").addEventListener("change",()=>save({company:$("sCo").value.trim()},"Shop settings: company name"));
