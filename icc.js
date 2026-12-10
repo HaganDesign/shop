@@ -171,23 +171,59 @@ const rtMin=s=>{ const m=/^(\d+):(\d{1,2})$/.exec(String(s||"").trim()); return 
 const hm=min=>`${Math.floor(min/60)}:${String(Math.round(min%60)).padStart(2,"0")}`;
 const clock=d=>d.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});
 function recentRuns(){ const L=[]; I.sets.forEach(s=>s.burns.forEach(b=>{ const m=rtMin(b.rt); if(m>0) L.push({m,at:b.at}); })); return L.sort((x,y)=>x.at<y.at?1:-1).slice(0,20).map(x=>x.m).sort((a,b)=>a-b); }
+// ---------- Phone alerts (ntfy) ----------
+// Shift hours decide how loud: inside the shift the during-shift priority (urgent keeps alerting),
+// after hours / non-work days / days off the after-hours one, and the hose notice is skipped.
+const ALERT_DEF={topic:"",dur:"5",aft:"4",start:"",end:"",days:[1,2,3,4,5],off:[]};
+const AL=()=>Object.assign({},ALERT_DEF,I.alerts||{});
+const ymd=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+const tmin=s=>{ const m=/^(\d{1,2}):(\d{2})$/.exec(s||""); return m?(+m[1])*60+(+m[2]):NaN; };
+function inShift(t){ const A=AL(), day=ymd(t);
+  if((A.off||[]).some(o=>day>=o.from&&day<=o.to)) return false;
+  if(!(A.days||[]).includes(t.getDay())) return false;
+  const s=tmin(A.start), e=tmin(A.end); if(!(s>=0&&e>s)) return true;
+  const m=t.getHours()*60+t.getMinutes(); return m>=s&&m<e; }
+const PRI={"5":"urgent","4":"high","3":"normal"};
+// What each check-back gets, for a run started at st. mode: auto | urgent | quiet | off
+function alertPlan(st,mode){ const A=AL(), run=I.runMin>0?I.runMin:0; if(!A.topic||!run||mode==="off") return [];
+  const half=Math.round(run/2), L=[];
+  [["hose",new Date(st.getTime()+half*60000)],["done",new Date(st.getTime()+run*60000)]].forEach(([k,t])=>{
+    const shift=inShift(t); let pri=mode==="urgent"?"5":mode==="quiet"?"3":shift?A.dur:(k==="hose"?"0":A.aft);
+    L.push({k,at:t.toISOString(),pri,after:!shift}); });
+  return L; }
+async function ntfySend(topic,title,body,pri,at){ const h={"Title":title,"Priority":String(pri),"Tags":pri==="5"?"rotating_light":"hourglass"};
+  if(at){ const s=Math.round(new Date(at).getTime()/1000); if(s-Date.now()/1000>15) h["Delay"]=String(s); }
+  const r=await fetch("https://ntfy.sh/"+encodeURIComponent(topic),{method:"POST",headers:h,body}); return r.ok; }
+async function sendPlan(plan){ const A=AL();
+  for(const a of plan){ if(a.pri==="0"){ a.sent="skip"; continue; }
+    try{ a.sent=await ntfySend(A.topic,a.k==="hose"?"ICC: move the flush hose":"ICC: part should be close to done",
+      a.k==="hose"?"About half way through the cut. Time to move the flush hose to the other side.":"The ICC cut should be done or close to it.",a.pri,a.at)?"yes":"no"; }
+    catch(e){ a.sent="no"; } }
+  return plan; }
 function renderRun(ob){ const el=$("bRun"); if(!el) return; clearInterval(window._runTick);
   const run=I.runMin>0?I.runMin:0, half=Math.round(run/2);
   if(!ob.b.start){ el.innerHTML=`<div class="stockcard" style="margin:10px 0"><div class="btns" style="margin:0"><button type="button" class="btn" id="bStartGo">Machine started</button></div>
     <div class="hint" style="margin-top:6px">Tap when you press start on the machine.${run?` It works out when to move the flush hose (about ${hm(half)} in) and when it should be done (about ${hm(run)}).`:" Set a typical burn time in Setup to get check-back times."}</div></div>`;
+    if(AL().topic&&run) $("bStartGo").insertAdjacentHTML("afterend",`<select id="bAlertMode" aria-label="Phone alerts for this run" style="max-width:220px"><option value="auto">Alerts: by shift hours</option><option value="urgent">Alerts: urgent</option><option value="quiet">Alerts: quiet (normal)</option><option value="off">Alerts: none this run</option></select>`);
     $("bStartGo").onclick=()=>setStart(ob.b.id,false); return; }
+  const aTxt=k=>{ const a=(ob.b.alerts||[]).find(x=>x.k===k); if(!a) return "";
+    if(a.sent==="skip") return k==="hose"?"After hours: no hose notice.":"No notice.";
+    if(a.sent==="no") return `<span style="color:var(--bad)">The phone notice couldn't be sent (no connection?).</span>`;
+    const p=PRI[a.pri]; return `${a.after?"After hours: "+p:p[0].toUpperCase()+p.slice(1)} phone notice scheduled${a.pri==="5"?", keeps alerting until opened":""}.`; };
   const st=new Date(ob.b.start), hose=new Date(st.getTime()+half*60000), done=new Date(st.getTime()+run*60000);
   const paint=()=>{ const now=Date.now(), left=t=>t-now>60000?` <span class="hint">(in ${hm((t-now)/60000)})</span>`:t>now?` <span class="hint">(any minute)</span>`:` <span class="hint">(now)</span>`;
     el.innerHTML=`<div class="stockcard" style="margin:10px 0"><div><b>Started ${clock(st)}</b>${ob.b.restarts?` <span class="hint">(restarted)</span>`:""}</div>
-      ${run?`<div style="margin-top:6px">Move the flush hose around <b>${clock(hose)}</b>${left(hose.getTime())}<span class="hint" style="display:block">Set a timer for ${hm(half)} to come back and move the hose. The cut keeps running while you do.</span></div>
-      <div style="margin-top:6px">Should be done around <b>${clock(done)}</b>${left(done.getTime())}</div>`
+      ${run?`<div style="margin-top:6px">Move the flush hose around <b>${clock(hose)}</b>${left(hose.getTime())}<span class="hint" style="display:block">${aTxt("hose")||`Set a timer for ${hm(half)} to come back and move the hose. The cut keeps running while you do.`}</span></div>
+      <div style="margin-top:6px">Should be done around <b>${clock(done)}</b>${left(done.getTime())}${aTxt("done")?`<span class="hint" style="display:block">${aTxt("done")}</span>`:""}</div>`
         :`<div class="hint" style="margin-top:6px">Set a typical burn time in Setup to get check-back times.</div>`}
       <details style="margin-top:6px"><summary class="hint" style="cursor:pointer">Stopped and started it again?</summary><div class="btns"><button type="button" class="btn alt small" id="bRestartGo">It started again now</button></div></details></div>`;
     $("bRestartGo").onclick=()=>setStart(ob.b.id,true); };
   paint(); if(run) window._runTick=setInterval(()=>{ if(document.body.contains(el)&&openBurn()&&openBurn().b.id===ob.b.id) paint(); else clearInterval(window._runTick); },30000); }
-async function setStart(id,again){ if(again&&!confirm("Set the start time to now? The check-back times start over from here.")) return;
-  const now=new Date().toISOString();
-  if(await commit(d=>{ for(const s of d.sets){ const b=s.burns.find(x=>x.id===id); if(b){ if(again) b.restarts=(b.restarts||0)+1; b.start=now; return; } } return false; },`ICC run ${again?"restarted":"started"}`)) renderEntry(); }
+async function setStart(id,again){ const ob=openBurn(), had=ob&&(ob.b.alerts||[]).some(a=>a.sent==="yes");
+  if(again&&!confirm("Set the start time to now? The check-back times start over from here."+(had?"\n\nPhone notices already scheduled for the first start will still come.":""))) return;
+  const mode=($("bAlertMode")&&$("bAlertMode").value)||"auto", nowD=new Date(), now=nowD.toISOString();
+  let plan=alertPlan(nowD,mode); if(plan.length) plan=await sendPlan(plan);
+  if(await commit(d=>{ for(const s of d.sets){ const b=s.burns.find(x=>x.id===id); if(b){ if(again) b.restarts=(b.restarts||0)+1; b.start=now; if(plan.length) b.alerts=plan; else delete b.alerts; return; } } return false; },`ICC run ${again?"restarted":"started"}`)) renderEntry(); }
 const openBurn=()=>{ const s=curSet(); const b=s&&s.burns[s.burns.length-1]; return b&&!b.rt&&!b.noTime?{s,b}:null; };
 function nextBurn(){ const s=curSet(); if(setFull(s)) return {newSet:true,k:1,spec:I.spec}; return {newSet:false,set:s,k:s.burns.length+1,spec:s.spec}; }
 // electrodes: last count + received - a full set per new set - chipped swaps - scrapped, since the count
@@ -417,6 +453,12 @@ function renderSetup(){ adminView(); $("sSign").value=mySign(); if(!adminOK) ret
   $("sPN").value=I.pn; $("sForm").value=I.form; $("sRev").value=I.rev;
   $("sOrb").value=f4(I.spec.orbit); $("sYp").value=f4(I.spec.yp); $("sYm").value=f4(I.spec.ym); $("sStep").value=f4(I.spec.step);
   $("sBurns").value=I.spec.burns; $("sPer").value=I.spec.per; $("sFilt").value=I.spec.filt; $("sRunH").value=I.runMin>0?Math.floor(I.runMin/60):""; $("sRunM").value=I.runMin>0?String(I.runMin%60).padStart(2,"0"):"";
+  { const A=AL(); $("aTopic").value=A.topic; $("aDur").value=A.dur; $("aAft").value=A.aft; $("aStart").value=A.start; $("aEnd").value=A.end;
+    $("aDays").innerHTML=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map((n,i)=>`<label style="display:flex;gap:4px;align-items:center;font-weight:400"><input type="checkbox" data-aday="${i}"${A.days.includes(i)?" checked":""}>${n}</label>`).join("");
+    $("aDays").querySelectorAll("[data-aday]").forEach(c=>c.onchange=()=>saveAlerts({days:[...$("aDays").querySelectorAll("[data-aday]:checked")].map(x=>+x.dataset.aday)}));
+    const md=s=>{ const [y,m,d]=s.split("-"); return `${+m}/${+d}/${y.slice(2)}`; };
+    $("aOff").innerHTML=(A.off||[]).length?A.off.slice().sort((a,b)=>a.from<b.from?-1:1).map(o=>`<div class="hint" style="display:flex;justify-content:space-between;align-items:center;padding:3px 0">${md(o.from)}${o.to!==o.from?` to ${md(o.to)}`:""}<button type="button" class="btn alt small" data-aoff="${o.from}|${o.to}">Remove</button></div>`).join(""):`<div class="hint">None. Add the dates the shop is closed, like holidays.</div>`;
+    $("aOff").querySelectorAll("[data-aoff]").forEach(b=>b.onclick=()=>{ const [f,t]=b.dataset.aoff.split("|"); saveAlerts({off:AL().off.filter(o=>!(o.from===f&&o.to===t))}); }); }
   { const R=recentRuns(); $("sRunHint").textContent=(R.length?`Last ${R.length} run time${R.length===1?"":"s"}: shortest ${hm(R[0])}, middle ${hm(R[Math.floor(R.length/2)])}. `:"")+"The typical burn sets the check-back times on Machine started: move the flush hose at half, done at the full time. Pick about the shortest normal run, so the alert comes a little early, not late."; }
   const ms=(F&&F.machines)||[]; $("sMachF").innerHTML=`<option value="">Pick the ICC machine</option>`+ms.map(m=>`<option value="${esc(m.id)}"${m.id===I.mach?" selected":""}>${esc(m.name)}</option>`).join("");
   const h=eHand(), fmt=iso=>{ const d=new Date(iso); return `${d.getMonth()+1}/${d.getDate()}/${d.getFullYear()}`; }, per=I.spec.per, box=I.boxSets||12;
@@ -475,6 +517,19 @@ const setSpec=(key,id,isInt)=>$(id).addEventListener("change",()=>{ if(!adminOK)
   commit(d=>{ d.spec[key]=v; },`ICC setup: ${key} ${v}`); });
 setSpec("orbit","sOrb"); setSpec("yp","sYp"); setSpec("ym","sYm"); setSpec("step","sStep"); setSpec("burns","sBurns",1); setSpec("per","sPer",1); setSpec("filt","sFilt",1);
 [["pn","sPN"],["form","sForm"],["rev","sRev"]].forEach(([k,id])=>$(id).addEventListener("change",()=>{ if(!adminOK) return; const v=$(id).value.trim()||blank()[k]; commit(d=>{ d[k]=v; },`ICC setup: ${k}`); }));
+function saveAlerts(patch){ if(!adminOK) return; commit(d=>{ d.alerts=Object.assign({},ALERT_DEF,d.alerts||{},patch); },"ICC setup: phone alerts"); }
+$("aTopic").addEventListener("change",()=>{ const t=$("aTopic").value.trim(); if(t&&!/^[A-Za-z0-9_-]{1,64}$/.test(t)){ say($("aMsg"),"bad","The topic can only have letters, numbers, - and _."); return; } saveAlerts({topic:t}); });
+["aDur","aAft"].forEach(id=>$(id).addEventListener("change",()=>saveAlerts({[id==="aDur"?"dur":"aft"]:$(id).value})));
+["aStart","aEnd"].forEach(id=>$(id).addEventListener("change",()=>saveAlerts({[id==="aStart"?"start":"end"]:$(id).value})));
+$("aOffAdd").addEventListener("click",()=>{ const f=$("aOffFrom").value, t=$("aOffTo").value||f;
+  if(!f) return say($("aMsg"),"bad","Pick the first day off.");
+  if(t<f) return say($("aMsg"),"bad","The last day off can't be before the first.");
+  $("aOffFrom").value=""; $("aOffTo").value=""; saveAlerts({off:AL().off.concat([{from:f,to:t}])}); });
+$("aTest").addEventListener("click",async()=>{ const A=AL(); if(!A.topic) return say($("aMsg"),"bad","Enter the ntfy topic first.");
+  say($("aMsg"),"","Sending...");
+  try{ const ok=await ntfySend(A.topic,"ICC: test notice","This is how the check-back notices will come in.",A.dur);
+    say($("aMsg"),ok?"good":"bad",ok?`Sent at ${PRI[A.dur]} priority. It should arrive in a few seconds.`:"ntfy didn't take it. Check the topic name."); }
+  catch(e){ say($("aMsg"),"bad","Couldn't reach ntfy.sh. Check the internet connection."); } });
 ["sRunH","sRunM"].forEach(id=>$(id).addEventListener("change",()=>{ if(!adminOK) return;
   const h=$("sRunH").value.trim(), mi=$("sRunM").value.trim(), m=(h||mi)?(+h||0)*60+(+mi||0):0;
   if((h||mi)&&(!/^\d*$/.test(h)||!/^\d*$/.test(mi)||+mi>59||!(m>0))){ say($("sMsg"),"bad","Typical burn: hours in the first box, minutes (0 to 59) in the second. Leave both blank to turn it off."); return renderSetup(); }
