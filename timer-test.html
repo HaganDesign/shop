@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Timer test</title>
+<style>
+body{font-family:system-ui,Arial,sans-serif;max-width:480px;margin:20px auto;padding:0 16px;color:#1b1f24}
+h1{font-size:22px}p{line-height:1.45}
+a.btn{display:block;text-align:center;background:#1f5f99;color:#fff;text-decoration:none;padding:14px;border-radius:10px;margin:12px 0;font-size:17px}
+a.alt{background:#fff;color:#1f5f99;border:2px solid #1f5f99}
+.hint{color:#555;font-size:14px}
+</style></head><body>
+<h1>Phone timer test</h1>
+<p>Tap the buttons one at a time, top first. Each one tries to set a <b>1-minute</b> timer in your phone's Clock app. Write down which ones work.</p>
+
+<a class="btn" href="intent:#Intent;action=android.intent.action.SET_TIMER;i.android.intent.extra.alarm.LENGTH=60;S.android.intent.extra.alarm.MESSAGE=ICC%20test%201;B.android.intent.extra.alarm.SKIP_UI=false;end">1. Set a 1-minute timer</a>
+<p class="hint">Opens the Clock app with the timer set. You may need to press start.</p>
+
+<a class="btn" href="intent:#Intent;action=android.intent.action.SET_TIMER;i.android.intent.extra.alarm.LENGTH=60;S.android.intent.extra.alarm.MESSAGE=ICC%20test%202;B.android.intent.extra.alarm.SKIP_UI=true;end">2. Start a 1-minute timer without opening Clock</a>
+<p class="hint">Should start counting right away and stay on this page.</p>
+
+<a class="btn alt" href="intent:#Intent;action=android.intent.action.SET_TIMER;package=com.google.android.deskclock;i.android.intent.extra.alarm.LENGTH=60;S.android.intent.extra.alarm.MESSAGE=ICC%20test%203;B.android.intent.extra.alarm.SKIP_UI=false;end">3. Same as 1, Google Clock only</a>
+<a class="btn alt" href="intent:#Intent;action=android.intent.action.SET_TIMER;package=com.sec.android.app.clockpackage;i.android.intent.extra.alarm.LENGTH=60;S.android.intent.extra.alarm.MESSAGE=ICC%20test%204;B.android.intent.extra.alarm.SKIP_UI=false;end">4. Same as 1, Samsung Clock only</a>
+<p class="hint">Try 3 or 4 only if 1 doesn't work. Use the one that matches your phone's Clock app.</p>
+</body></html>
