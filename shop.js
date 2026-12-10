@@ -119,13 +119,37 @@ function renderAll(){ const B=window.shopBrand(S||I,F); showBrand(B); LS.set("f0
   $("sShape").querySelectorAll("[data-sh]").forEach(b=>b.addEventListener("click",()=>save({qrShape:b.dataset.sh},`Shop settings: QR logo ${b.dataset.sh}`)));
   const base=location.href.split(/[?#]/)[0].replace(/shop\.html$/,"");
   $("sQrPrev").innerHTML=I.logo?window.shopQr(base+"index.html?m=preview",I.logo,"",I.qrShape)+`<span class="hint">Preview. Scan it with your phone to check.</span>`:`<span class="hint">Add a logo to see the QR preview.</span>`; }
+// Devices found in the logs: every entry carries its device code and the initials typed with it.
+// The ICC log is encrypted, so it isn't read here; its devices also show up in the other forms.
+const LOGS=[["F-031",CFG.path],["F-034",CFG.wirePath||"f034-wire-log.json"],["F-035",CFG.makinoPath||"f035-makino-log.json"],["F-036",CFG.millsPath||"f036-mills-log.json"],
+  ["F-037",CFG.cmmPath||"f037-cmm-log.json"],["Tool crib",CFG.cribPath||"crib-log.json"],["Supplies",CFG.suppliesPath||"supplies-log.json"]];
+let SEEN=null, seenBusy=false;
+async function findDevices(){ if(seenBusy) return; seenBusy=true; const M={};
+  const add=(code,ini,at,form)=>{ if(!code) return; const m=M[code]||(M[code]={ini:{},last:"",forms:new Set()}); if(ini) m.ini[ini]=(m.ini[ini]||0)+1; if(at&&at>m.last) m.last=at; m.forms.add(form); };
+  await Promise.all(LOGS.map(async([form,path])=>{ try{ const f=await pullFile(path); if(!f.d) return;
+    (function w(o){ if(!o||typeof o!=="object") return; if(!Array.isArray(o)){ const ini=String(o.by||o.sign||"").trim().toUpperCase().slice(0,6);
+        if(o.dev) add(o.dev,ini,o.at,form); if(o.edDev) add(o.edDev,ini,o.ed,form); }
+      for(const k in o) w(o[k]); })(f.d); }catch(e){} }));
+  SEEN=M; seenBusy=false; renderDevs(); }
+const iniTxt=m=>Object.entries(m.ini).sort((a,b)=>b[1]-a[1]).map(([k,n])=>`${esc(k)} (${n})`).join(", ")||"none";
+const dshort=iso=>{ if(!iso) return ""; const d=new Date(iso); return `${d.getMonth()+1}/${d.getDate()}/${String(d.getFullYear()).slice(2)}`; };
+function renderSeen(){ const el=$("sSeen"); if(!el) return; if(!SEEN){ el.innerHTML=`<p class="hint">Looking for devices in the logs&hellip;</p>`; return; }
+  const D=I.devices||{}, un=Object.keys(SEEN).filter(c=>!D[c]).sort((a,b)=>SEEN[a].last<SEEN[b].last?1:-1);
+  el.innerHTML=`<h3 style="margin:16px 0 4px;font-size:16px">Devices found in the logs, not named yet</h3>`+(un.length?`<p class="hint">Every save records the device and the initials typed on it. The initials are a hint, not proof: check whose phone it is before you name it.</p>`+un.map(c=>{ const m=SEEN[c], top=Object.entries(m.ini).sort((a,b)=>b[1]-a[1])[0];
+      return `<div class="devrow" style="flex-wrap:wrap"><b>${esc(c)}</b><span>Initials: ${iniTxt(m)}<span class="hint" style="display:block">${[...m.forms].join(", ")}${m.last?` &middot; last ${dshort(m.last)}`:""}</span></span>
+        <input type="text" maxlength="40" data-seenname="${esc(c)}" value="${top?esc(top[0])+"'s phone":""}" style="flex:1;min-width:140px"><button type="button" class="btn alt small" data-seensave="${esc(c)}">Save name</button></div>`; }).join("")
+    :`<p class="hint">Every device in the logs has a name. Devices that haven't saved anything since device codes started won't show up yet.</p>`);
+  el.querySelectorAll("[data-seensave]").forEach(b=>b.onclick=()=>{ const c=b.dataset.seensave, n=el.querySelector(`[data-seenname="${c}"]`).value.trim();
+    if(!n) return say($("sMsg"),"bad","Enter a name for "+c+", like Mike's phone or Shop PC.");
+    save({devices:Object.assign({},I.devices||{},{[c]:n})},`Shop settings: device ${c} named`).then(ok=>{ if(ok===true) say($("sMsg"),"good",`Saved: ${esc(c)} is ${esc(n)}.`); }); }); }
 function renderDevs(){ const D=I.devices||{}, me=window.shopDevice(), codes=Object.keys(D).sort();
   $("sDevMe").textContent=me+(D[me]?` (${D[me]})`:"");
-  $("sDevs").innerHTML=codes.length?codes.map(c=>`<div class="devrow"><b>${esc(c)}</b><span>${esc(D[c])}${c===me?' <span class="hint">(this device)</span>':""}</span><button type="button" class="btn alt small" data-devdel="${esc(c)}">Remove</button></div>`).join("")
+  $("sDevs").innerHTML=codes.length?codes.map(c=>`<div class="devrow"><b>${esc(c)}</b><span>${esc(D[c])}${c===me?' <span class="hint">(this device)</span>':""}${SEEN&&SEEN[c]?`<span class="hint" style="display:block">Initials: ${iniTxt(SEEN[c])}</span>`:""}</span><button type="button" class="btn alt small" data-devdel="${esc(c)}">Remove</button></div>`).join("")
     :`<p class="hint">No devices named yet. Read the code off the top of a form on each phone or computer and name it below.</p>`;
   $("sDevs").querySelectorAll("[data-devdel]").forEach(b=>b.onclick=()=>{ const c=b.dataset.devdel; if(!confirm(`Remove the name for ${c}? Its entries will show the code only.`)) return;
     save({devices:Object.fromEntries(Object.entries(I.devices||{}).filter(([k])=>k!==c))},`Shop settings: device ${c} unnamed`); });
-  if(!$("sDevCode").value) $("sDevCode").placeholder=me; }
+  if(!$("sDevCode").value) $("sDevCode").placeholder=me;
+  renderSeen(); if(!SEEN) findDevices(); }
 $("sDevAdd").addEventListener("click",()=>{ const c=$("sDevCode").value.trim().toUpperCase(), n=$("sDevName").value.trim();
   if(!/^[A-Z0-9]{4,8}$/.test(c)) return say($("sMsg"),"bad","Enter the device code as shown at the top of a form, like K7Q2.");
   if(!n) return say($("sMsg"),"bad","Enter a name for that device, like Mike's phone or Shop PC.");

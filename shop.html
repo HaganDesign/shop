@@ -169,6 +169,7 @@ table.log th{font-size:12px;color:var(--soft);text-transform:uppercase;letter-sp
       <h2 style="margin-top:22px">Devices</h2>
       <p class="hint">Every phone and computer that opens a form gets its own code, shown at the top of each form next to the Rev (for example "Device K7Q2"). Every entry saves the code of the device it was made on, so the activity lists show which device made it, even if someone typed another person's initials. Give each code a name here. This device is <b id="sDevMe"></b>.</p>
       <div id="sDevs"></div>
+      <div id="sSeen"></div>
       <div class="devadd"><label class="f">Code<input id="sDevCode" type="text" maxlength="8" autocapitalize="characters" autocomplete="off" placeholder="K7Q2"></label><label class="f">Name<input id="sDevName" type="text" maxlength="40" placeholder="Mike's phone"></label><button type="button" class="btn alt small" id="sDevAdd">Save name</button></div>
       <p class="hint">Reprint the QR codes from each form's Setup to get the new look. Old printed codes keep working.</p>
     </div>
@@ -179,5 +180,5 @@ table.log th{font-size:12px;color:var(--soft);text-transform:uppercase;letter-sp
 <script>window.addEventListener("error",function(e){var d=document.getElementById("loadErr");if(!d){d=document.createElement("div");d.id="loadErr";d.style.cssText="max-width:560px;margin:30px auto;padding:16px;border:2px solid #b3261e;border-radius:10px;font:16px Arial,sans-serif;background:#fff";document.body.appendChild(d);}d.innerHTML="<b>This page didn't load right.</b><br>It may be half updated. Wait a minute, then reload with <b>?v="+Date.now().toString().slice(-4)+"</b> on the end of the address.<br><small>"+(e.message||"")+"</small>";});</script>
 <script src="forms.js?v=20261210d"></script>
 <script src="qr.js?v=20261201a"></script>
-<script src="shop.js?v=20261210d"></script>
+<script src="shop.js?v=20261210f"></script>
 </body></html>
