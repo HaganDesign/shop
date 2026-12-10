@@ -166,6 +166,28 @@ const curSet=()=>I.sets[I.sets.length-1]||null;
 const setFull=s=>!s||s.burns.length>=s.spec.burns;
 const expect=(spec,k)=>({orbit:spec.orbit+spec.step*(k-1), yp:spec.yp+spec.step*(k-1), ym:spec.ym-spec.step*(k-1)});
 const setNo=s=>I.sets.indexOf(s)+1;
+// Run timing: minutes from "h:mm", recent completed run times, clock times off the phone
+const rtMin=s=>{ const m=/^(\d+):(\d{1,2})$/.exec(String(s||"").trim()); return m?(+m[1])*60+(+m[2]):NaN; };
+const hm=min=>`${Math.floor(min/60)}:${String(Math.round(min%60)).padStart(2,"0")}`;
+const clock=d=>d.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});
+function recentRuns(){ const L=[]; I.sets.forEach(s=>s.burns.forEach(b=>{ const m=rtMin(b.rt); if(m>0) L.push({m,at:b.at}); })); return L.sort((x,y)=>x.at<y.at?1:-1).slice(0,20).map(x=>x.m).sort((a,b)=>a-b); }
+function renderRun(ob){ const el=$("bRun"); if(!el) return; clearInterval(window._runTick);
+  const run=I.runMin>0?I.runMin:0, half=Math.round(run/2);
+  if(!ob.b.start){ el.innerHTML=`<div class="stockcard" style="margin:10px 0"><div class="btns" style="margin:0"><button type="button" class="btn" id="bStartGo">Machine started</button></div>
+    <div class="hint" style="margin-top:6px">Tap when you press start on the machine.${run?` It works out when to move the flush hose (about ${hm(half)} in) and when it should be done (about ${hm(run)}).`:" Set a typical burn time in Setup to get check-back times."}</div></div>`;
+    $("bStartGo").onclick=()=>setStart(ob.b.id,false); return; }
+  const st=new Date(ob.b.start), hose=new Date(st.getTime()+half*60000), done=new Date(st.getTime()+run*60000);
+  const paint=()=>{ const now=Date.now(), left=t=>t-now>60000?` <span class="hint">(in ${hm((t-now)/60000)})</span>`:t>now?` <span class="hint">(any minute)</span>`:` <span class="hint">(now)</span>`;
+    el.innerHTML=`<div class="stockcard" style="margin:10px 0"><div><b>Started ${clock(st)}</b>${ob.b.restarts?` <span class="hint">(restarted)</span>`:""}</div>
+      ${run?`<div style="margin-top:6px">Move the flush hose around <b>${clock(hose)}</b>${left(hose.getTime())}<span class="hint" style="display:block">Set your timer for ${hm(half)}.</span></div>
+      <div style="margin-top:6px">Should be done around <b>${clock(done)}</b>${left(done.getTime())}<span class="hint" style="display:block">After moving the hose, set your timer for ${hm(run-half)} again.</span></div>`
+        :`<div class="hint" style="margin-top:6px">Set a typical burn time in Setup to get check-back times.</div>`}
+      <details style="margin-top:6px"><summary class="hint" style="cursor:pointer">Stopped and started it again?</summary><div class="btns"><button type="button" class="btn alt small" id="bRestartGo">It started again now</button></div></details></div>`;
+    $("bRestartGo").onclick=()=>setStart(ob.b.id,true); };
+  paint(); if(run) window._runTick=setInterval(()=>{ if(document.body.contains(el)&&openBurn()&&openBurn().b.id===ob.b.id) paint(); else clearInterval(window._runTick); },30000); }
+async function setStart(id,again){ if(again&&!confirm("Set the start time to now? The check-back times start over from here.")) return;
+  const now=new Date().toISOString();
+  if(await commit(d=>{ for(const s of d.sets){ const b=s.burns.find(x=>x.id===id); if(b){ if(again) b.restarts=(b.restarts||0)+1; b.start=now; return; } } return false; },`ICC run ${again?"restarted":"started"}`)) renderEntry(); }
 const openBurn=()=>{ const s=curSet(); const b=s&&s.burns[s.burns.length-1]; return b&&!b.rt&&!b.noTime?{s,b}:null; };
 function nextBurn(){ const s=curSet(); if(setFull(s)) return {newSet:true,k:1,spec:I.spec}; return {newSet:false,set:s,k:s.burns.length+1,spec:s.spec}; }
 // electrodes: last count + received - a full set per new set - chipped swaps - scrapped, since the count
@@ -262,6 +284,7 @@ function renderEntry(){
   if(ob){ const k=ob.s.burns.length;
     $("bHead").innerHTML=`<b>${setLabel(ob.s)} &middot; burn ${k} of ${ob.s.spec.burns}</b><span class="hint">P/N ${esc(I.pn)}${machName()?` &middot; ${esc(machName())}`:""} &middot; ${h.qty} electrodes on hand</span>`;
     $("bFinTxt").innerHTML=`<b>Cutting now: S/N ${esc(ob.b.sn)}</b><br>Orbit ${f4(ob.b.orbit)} &middot; Y+ ${f4(ob.b.yp)} &middot; Y- ${f4(ob.b.ym)} &middot; started by ${esc(ob.b.sign)} ${shortDate(ob.b.date)}<br>When it's done cutting, enter the run time. The next part comes after that.`;
+    renderRun(ob);
     if(!$("bFinSign").value) $("bFinSign").value=mySign(); return; }
   renderRecut();
   const nb=nextBurn();
@@ -393,7 +416,8 @@ $("pPrint").addEventListener("click",()=>{ const L=I.sets.filter(inRange); if(!L
 function renderSetup(){ adminView(); $("sSign").value=mySign(); if(!adminOK) return;
   $("sPN").value=I.pn; $("sForm").value=I.form; $("sRev").value=I.rev;
   $("sOrb").value=f4(I.spec.orbit); $("sYp").value=f4(I.spec.yp); $("sYm").value=f4(I.spec.ym); $("sStep").value=f4(I.spec.step);
-  $("sBurns").value=I.spec.burns; $("sPer").value=I.spec.per; $("sFilt").value=I.spec.filt;
+  $("sBurns").value=I.spec.burns; $("sPer").value=I.spec.per; $("sFilt").value=I.spec.filt; $("sRun").value=I.runMin>0?hm(I.runMin):"";
+  { const R=recentRuns(); $("sRunHint").textContent=(R.length?`Last ${R.length} run time${R.length===1?"":"s"}: shortest ${hm(R[0])}, middle ${hm(R[Math.floor(R.length/2)])}. `:"")+"The typical burn sets the check-back times on Machine started: move the flush hose at half, done at the full time. Pick about the shortest normal run, so the alert comes a little early, not late."; }
   const ms=(F&&F.machines)||[]; $("sMachF").innerHTML=`<option value="">Pick the ICC machine</option>`+ms.map(m=>`<option value="${esc(m.id)}"${m.id===I.mach?" selected":""}>${esc(m.name)}</option>`).join("");
   const h=eHand(), fmt=iso=>{ const d=new Date(iso); return `${d.getMonth()+1}/${d.getDate()}/${d.getFullYear()}`; }, per=I.spec.per, box=I.boxSets||12;
   const log=I.stockLog.filter(e=>e.kind!=="pcount"&&e.kind!=="precv").sort((x,y)=>x.at<y.at?1:-1).slice(0,8), lv=lastVendor(), CL=chipList(lv&&lv.at>h.base.at?lv.at:h.base.at);
@@ -451,6 +475,9 @@ const setSpec=(key,id,isInt)=>$(id).addEventListener("change",()=>{ if(!adminOK)
   commit(d=>{ d.spec[key]=v; },`ICC setup: ${key} ${v}`); });
 setSpec("orbit","sOrb"); setSpec("yp","sYp"); setSpec("ym","sYm"); setSpec("step","sStep"); setSpec("burns","sBurns",1); setSpec("per","sPer",1); setSpec("filt","sFilt",1);
 [["pn","sPN"],["form","sForm"],["rev","sRev"]].forEach(([k,id])=>$(id).addEventListener("change",()=>{ if(!adminOK) return; const v=$(id).value.trim()||blank()[k]; commit(d=>{ d[k]=v; },`ICC setup: ${k}`); }));
+$("sRun").addEventListener("change",()=>{ if(!adminOK) return; const t=$("sRun").value.trim(), m=t?rtMin(t):0;
+  if(t&&!(m>0)){ say($("sMsg"),"bad","Typical burn: hours and minutes like 3:10, or leave it blank."); return renderSetup(); }
+  commit(d=>{ if(m) d.runMin=m; else delete d.runMin; },`ICC setup: typical burn ${t||"cleared"}`); });
 $("sMachF").addEventListener("change",()=>{ if(!adminOK) return; const v=$("sMachF").value; commit(d=>{ d.mach=v; },"ICC setup: machine"); });
 function qrSvg(text){ const B=window.shopBrand(S,F); return window.shopQr(text,B.logo,'width:3in;height:3in;display:block;margin:0 auto',B.qrShape); }
 $("sQr").addEventListener("click",()=>{ if(!adminOK) return; if(location.protocol==="file:") return say($("sMsg"),"bad","Open the log from its web address first; the code points at whatever address this page has.");

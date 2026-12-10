@@ -161,6 +161,7 @@ table.log th{font-size:12px;color:var(--soft);text-transform:uppercase;letter-sp
     <div id="bNew" class="banner info" hidden><b>New electrode set.</b> The last set finished its <span class="nBurns">5</span> burns. Load a fresh set of <span class="nSet">8</span>; the orbit and depths below are back at the start values.</div>
     <div id="bFinish" hidden>
       <div class="banner warn" id="bFinTxt"></div>
+      <div id="bRun"></div>
       <div class="row2">
         <label class="f">Run time<span class="rt"><input id="bFinRTh" type="text" inputmode="numeric" placeholder="hours" aria-label="Run time hours"><b>:</b><input id="bFinRTm" type="text" inputmode="numeric" maxlength="2" placeholder="min" aria-label="Run time minutes"></span></label>
         <label class="f">Initials<input id="bFinSign" type="text" maxlength="8" autocapitalize="characters"></label>
@@ -258,8 +259,9 @@ table.log th{font-size:12px;color:var(--soft);text-transform:uppercase;letter-sp
       </div>
       <div class="row2">
         <label class="f">Filters due every (burns)<input id="sFilt" type="number" min="0" step="1"></label>
-        <span></span>
+        <label class="f">Typical burn (hours:min)<input id="sRun" type="text" inputmode="numeric" placeholder="e.g. 3:10"></label>
       </div>
+      <p class="hint" id="sRunHint"></p>
       <p class="hint">Each burn adds the step to the orbit and to both depths (Y- goes more negative). The machine picked here is the one whose F-031 filter changes reset the filter count, and the reminder links straight to it.</p>
       <h2 style="margin-top:22px">Form</h2>
       <div class="row2">
@@ -280,5 +282,5 @@ table.log th{font-size:12px;color:var(--soft);text-transform:uppercase;letter-sp
 <script>window.addEventListener("error",function(e){var d=document.getElementById("loadErr");if(!d){d=document.createElement("div");d.id="loadErr";d.style.cssText="max-width:560px;margin:30px auto;padding:16px;border:2px solid #b3261e;border-radius:10px;font:16px Arial,sans-serif;background:#fff";document.body.appendChild(d);}d.innerHTML="<b>This page didn't load right.</b><br>It may be half updated. Wait a minute, then reload with <b>?v="+Date.now().toString().slice(-4)+"</b> on the end of the address.<br><small>"+(e.message||"")+"</small>";});</script>
 <script src="forms.js?v=20261206a"></script>
 <script src="qr.js?v=20261201a"></script>
-<script src="icc.js?v=20261209b"></script>
+<script src="icc.js?v=20261210a"></script>
 </body></html>
