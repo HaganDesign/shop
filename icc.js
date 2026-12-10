@@ -179,8 +179,8 @@ function renderRun(ob){ const el=$("bRun"); if(!el) return; clearInterval(window
   const st=new Date(ob.b.start), hose=new Date(st.getTime()+half*60000), done=new Date(st.getTime()+run*60000);
   const paint=()=>{ const now=Date.now(), left=t=>t-now>60000?` <span class="hint">(in ${hm((t-now)/60000)})</span>`:t>now?` <span class="hint">(any minute)</span>`:` <span class="hint">(now)</span>`;
     el.innerHTML=`<div class="stockcard" style="margin:10px 0"><div><b>Started ${clock(st)}</b>${ob.b.restarts?` <span class="hint">(restarted)</span>`:""}</div>
-      ${run?`<div style="margin-top:6px">Move the flush hose around <b>${clock(hose)}</b>${left(hose.getTime())}<span class="hint" style="display:block">Set your timer for ${hm(half)}.</span></div>
-      <div style="margin-top:6px">Should be done around <b>${clock(done)}</b>${left(done.getTime())}<span class="hint" style="display:block">After moving the hose, set your timer for ${hm(run-half)} again.</span></div>`
+      ${run?`<div style="margin-top:6px">Move the flush hose around <b>${clock(hose)}</b>${left(hose.getTime())}<span class="hint" style="display:block">Set a timer for ${hm(half)} to come back and move the hose. The cut keeps running while you do.</span></div>
+      <div style="margin-top:6px">Should be done around <b>${clock(done)}</b>${left(done.getTime())}</div>`
         :`<div class="hint" style="margin-top:6px">Set a typical burn time in Setup to get check-back times.</div>`}
       <details style="margin-top:6px"><summary class="hint" style="cursor:pointer">Stopped and started it again?</summary><div class="btns"><button type="button" class="btn alt small" id="bRestartGo">It started again now</button></div></details></div>`;
     $("bRestartGo").onclick=()=>setStart(ob.b.id,true); };
@@ -416,7 +416,7 @@ $("pPrint").addEventListener("click",()=>{ const L=I.sets.filter(inRange); if(!L
 function renderSetup(){ adminView(); $("sSign").value=mySign(); if(!adminOK) return;
   $("sPN").value=I.pn; $("sForm").value=I.form; $("sRev").value=I.rev;
   $("sOrb").value=f4(I.spec.orbit); $("sYp").value=f4(I.spec.yp); $("sYm").value=f4(I.spec.ym); $("sStep").value=f4(I.spec.step);
-  $("sBurns").value=I.spec.burns; $("sPer").value=I.spec.per; $("sFilt").value=I.spec.filt; $("sRun").value=I.runMin>0?hm(I.runMin):"";
+  $("sBurns").value=I.spec.burns; $("sPer").value=I.spec.per; $("sFilt").value=I.spec.filt; $("sRunH").value=I.runMin>0?Math.floor(I.runMin/60):""; $("sRunM").value=I.runMin>0?String(I.runMin%60).padStart(2,"0"):"";
   { const R=recentRuns(); $("sRunHint").textContent=(R.length?`Last ${R.length} run time${R.length===1?"":"s"}: shortest ${hm(R[0])}, middle ${hm(R[Math.floor(R.length/2)])}. `:"")+"The typical burn sets the check-back times on Machine started: move the flush hose at half, done at the full time. Pick about the shortest normal run, so the alert comes a little early, not late."; }
   const ms=(F&&F.machines)||[]; $("sMachF").innerHTML=`<option value="">Pick the ICC machine</option>`+ms.map(m=>`<option value="${esc(m.id)}"${m.id===I.mach?" selected":""}>${esc(m.name)}</option>`).join("");
   const h=eHand(), fmt=iso=>{ const d=new Date(iso); return `${d.getMonth()+1}/${d.getDate()}/${d.getFullYear()}`; }, per=I.spec.per, box=I.boxSets||12;
@@ -475,9 +475,11 @@ const setSpec=(key,id,isInt)=>$(id).addEventListener("change",()=>{ if(!adminOK)
   commit(d=>{ d.spec[key]=v; },`ICC setup: ${key} ${v}`); });
 setSpec("orbit","sOrb"); setSpec("yp","sYp"); setSpec("ym","sYm"); setSpec("step","sStep"); setSpec("burns","sBurns",1); setSpec("per","sPer",1); setSpec("filt","sFilt",1);
 [["pn","sPN"],["form","sForm"],["rev","sRev"]].forEach(([k,id])=>$(id).addEventListener("change",()=>{ if(!adminOK) return; const v=$(id).value.trim()||blank()[k]; commit(d=>{ d[k]=v; },`ICC setup: ${k}`); }));
-$("sRun").addEventListener("change",()=>{ if(!adminOK) return; const t=$("sRun").value.trim(), m=t?rtMin(t):0;
-  if(t&&!(m>0)){ say($("sMsg"),"bad","Typical burn: hours and minutes like 3:10, or leave it blank."); return renderSetup(); }
-  commit(d=>{ if(m) d.runMin=m; else delete d.runMin; },`ICC setup: typical burn ${t||"cleared"}`); });
+["sRunH","sRunM"].forEach(id=>$(id).addEventListener("change",()=>{ if(!adminOK) return;
+  const h=$("sRunH").value.trim(), mi=$("sRunM").value.trim(), m=(h||mi)?(+h||0)*60+(+mi||0):0;
+  if((h||mi)&&(!/^\d*$/.test(h)||!/^\d*$/.test(mi)||+mi>59||!(m>0))){ say($("sMsg"),"bad","Typical burn: hours in the first box, minutes (0 to 59) in the second. Leave both blank to turn it off."); return renderSetup(); }
+  if(m===(I.runMin||0)) return;
+  commit(d=>{ if(m) d.runMin=m; else delete d.runMin; },`ICC setup: typical burn ${m?hm(m):"cleared"}`); }));
 $("sMachF").addEventListener("change",()=>{ if(!adminOK) return; const v=$("sMachF").value; commit(d=>{ d.mach=v; },"ICC setup: machine"); });
 function qrSvg(text){ const B=window.shopBrand(S,F); return window.shopQr(text,B.logo,'width:3in;height:3in;display:block;margin:0 auto',B.qrShape); }
 $("sQr").addEventListener("click",()=>{ if(!adminOK) return; if(location.protocol==="file:") return say($("sMsg"),"bad","Open the log from its web address first; the code points at whatever address this page has.");
