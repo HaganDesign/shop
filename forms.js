@@ -26,7 +26,7 @@ window.formNav=function(el,rev,links){
   var cur=F.filter(function(f){return f.page===here;})[0];
   el.innerHTML='<select class="formnav" aria-label="Switch to another form">'+F.map(function(f,i){   // a divider between the F-0xx forms and the shop tools below them
     var line=(!f.id&&i>0&&F[i-1].id)?'<option disabled>\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500</option>':'';
-    return line+'<option value="'+esc(f.page)+'"'+(f===cur?" selected":"")+'>'+esc(f.id?f.id+"  "+f.name:f.name)+'</option>';}).join("")+'</select><span class="formrev">Rev '+esc(rev||"-")+'</span>';
+    return line+'<option value="'+esc(f.page)+'"'+(f===cur?" selected":"")+'>'+esc(f.id?f.id+"  "+f.name:f.name)+'</option>';}).join("")+'</select><span class="formrev">Rev '+esc(rev||"-")+'</span><span class="formrev" title="This phone or computer\'s code. Admin names it in Shop settings.">Device '+esc(window.shopDevice?window.shopDevice():"")+'</span>';
   var s=el.querySelector("select");
   s.onchange=function(){ var p=s.value; if(p===here) return;
     if(window.formDirty&&window.formDirty()&&!confirm("Something typed here isn't saved yet. Leave this form anyway?")){ s.value=here; return; }
@@ -81,3 +81,29 @@ window.shopQr=function(text,logo,style,shape){
     img.src=logo; }
   setIcon(); window.addEventListener("load",()=>setTimeout(setIcon,2500)); document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible") setIcon(); });
   window.shopFavicon=setIcon; })();
+
+// ---------- Device tags ----------
+// Each phone or PC gets a random code the first time it opens a form. Every new entry a save
+// creates carries it (dev), and an entry that gets edited records the editing device (edDev).
+// Initials can be typed by anyone; the code comes from the device itself. Names for the codes
+// are set by admin in Shop settings (devices: {CODE: "name"}).
+window.shopDevice=function(){ var k="shopDev", v=null; try{ v=localStorage.getItem(k); }catch(e){}
+  if(!v||!/^[A-Z0-9]{4,8}$/.test(v)){ var a="ABCDEFGHJKMNPQRSTUVWXYZ23456789", r=new Uint8Array(4); (window.crypto||window.msCrypto).getRandomValues(r);
+    v=""; for(var i=0;i<4;i++) v+=a[r[i]%a.length]; try{ localStorage.setItem(k,v); }catch(e){} }
+  return v; };
+// Before a save's change runs: remember every object already there, and each one's edit time.
+window.devBefore=function(d){ var seen=new WeakSet(), ed=new Map();
+  (function w(o){ if(!o||typeof o!=="object"||seen.has(o)) return; seen.add(o);
+    if(!Array.isArray(o)&&(typeof o.at==="string"||Object.prototype.hasOwnProperty.call(o,"ed"))) ed.set(o,o.ed);
+    for(var k in o) if(Object.prototype.hasOwnProperty.call(o,k)) w(o[k]); })(d);
+  return {seen:seen,ed:ed}; };
+// After it runs: new entries (anything with its own "at" time that wasn't there before) get dev;
+// entries whose edit time changed get edDev. Old values kept in an entry's history are left alone.
+window.devStamp=function(snap,d){ var dev=window.shopDevice(), done=new WeakSet();
+  (function w(o){ if(!o||typeof o!=="object"||done.has(o)) return; done.add(o);
+    if(!Array.isArray(o)){
+      if(!snap.seen.has(o)&&typeof o.at==="string"&&!o.dev) o.dev=dev;
+      else if(snap.ed.has(o)&&snap.ed.get(o)!==o.ed) o.edDev=dev; }
+    for(var k in o) if(Object.prototype.hasOwnProperty.call(o,k)) w(o[k]); })(d); };
+// "Mike's phone" if admin named the code in Shop settings, else the code itself.
+window.devLabel=function(shop,code){ if(!code) return ""; var n=shop&&shop.devices&&shop.devices[code]; return n?n+" ("+code+")":"device "+code; };

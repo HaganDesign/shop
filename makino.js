@@ -67,7 +67,7 @@ async function commitNow(op,msg){
   try{
     for(let tries=0;tries<4;tries++){
       const {d,sha}=tries?await pull():{d:JSON.parse(JSON.stringify(D)),sha:SHA};
-      if(op(d)===false) return false;
+      const snap=window.devBefore?window.devBefore(d):null; if(op(d)===false) return false; if(snap) window.devStamp(snap,d);
       const ns=await push(d,sha,msg);
       if(ns){ D=d; SHA=ns; setSync(); renderAll(); return true; }
     }
