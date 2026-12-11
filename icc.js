@@ -226,6 +226,7 @@ async function setStart(id,again){ const ob=openBurn(), had=ob&&(ob.b.alerts||[]
   const mode=($("bAlertMode")&&$("bAlertMode").value)||"auto", nowD=new Date(), now=nowD.toISOString();
   let plan=alertPlan(nowD,mode); if(plan.length) plan=await sendPlan(plan);
   if(await commit(d=>{ for(const s of d.sets){ const b=s.burns.find(x=>x.id===id); if(b){ if(again) b.restarts=(b.restarts||0)+1; b.start=now; if(plan.length) b.alerts=plan; else delete b.alerts; return; } } return false; },`ICC run ${again?"restarted":"started"}`)) renderEntry(); }
+const setsOf=q=>{ const n=Math.floor(Math.max(0,q)/(I.spec.per||8)); return `${n} set${n===1?"":"s"}`; };
 const openBurn=()=>{ const s=curSet(); const b=s&&s.burns[s.burns.length-1]; return b&&!b.rt&&!b.noTime?{s,b}:null; };
 function nextBurn(){ const s=curSet(); if(setFull(s)) return {newSet:true,k:1,spec:I.spec}; return {newSet:false,set:s,k:s.burns.length+1,spec:s.spec}; }
 // electrodes: last count + received - a full set per new set - chipped swaps - scrapped, since the count
@@ -320,13 +321,13 @@ function renderEntry(){
   const ob=openBurn();
   $("bFinish").hidden=!ob; $("bForm").hidden=!!ob; $("rcBox").hidden=!!ob; if(ob){ $("bNew").hidden=true; $("bChipBox").hidden=true; }
   if(ob){ const k=ob.s.burns.length;
-    $("bHead").innerHTML=`<b>${setLabel(ob.s)} &middot; burn ${k} of ${ob.s.spec.burns}</b><span class="hint">P/N ${esc(I.pn)}${machName()?` &middot; ${esc(machName())}`:""} &middot; ${h.qty} electrodes on hand</span>`;
+    $("bHead").innerHTML=`<b>${setLabel(ob.s)} &middot; burn ${k} of ${ob.s.spec.burns}</b><span class="hint">P/N ${esc(I.pn)}${machName()?` &middot; ${esc(machName())}`:""} &middot; ${h.qty} electrodes on hand (${setsOf(h.qty)})</span>`;
     $("bFinTxt").innerHTML=`<b>Cutting now: S/N ${esc(ob.b.sn)}</b><br>Orbit ${f4(ob.b.orbit)} &middot; Y+ ${f4(ob.b.yp)} &middot; Y- ${f4(ob.b.ym)} &middot; started by ${esc(ob.b.sign)} ${shortDate(ob.b.date)}<br>When it's done cutting, enter the run time. The next part comes after that.`;
     renderRun(ob);
     if(!$("bFinSign").value) $("bFinSign").value=mySign(); return; }
   renderRecut();
   const nb=nextBurn();
-  $("bHead").innerHTML=`<b>${setLabel(nb.newSet?null:nb.set)} &middot; burn ${nb.k} of ${nb.spec.burns}</b><span class="hint">P/N ${esc(I.pn)}${machName()?` &middot; ${esc(machName())}`:""} &middot; ${h.qty} electrodes on hand</span>`;
+  $("bHead").innerHTML=`<b>${setLabel(nb.newSet?null:nb.set)} &middot; burn ${nb.k} of ${nb.spec.burns}</b><span class="hint">P/N ${esc(I.pn)}${machName()?` &middot; ${esc(machName())}`:""} &middot; ${h.qty} electrodes on hand (${setsOf(h.qty)})</span>`;
   $("bNew").hidden=!nb.newSet; $("bChipBox").hidden=!nb.newSet; if(!nb.newSet) $("bChipBox").open=false;
   if(!$("bDiff").checked) fillVals(expect(nb.spec,nb.k));
   if(!$("bDate").value) $("bDate").value=today();
