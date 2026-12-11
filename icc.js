@@ -209,7 +209,9 @@ function renderRun(ob){ const el=$("bRun"); if(!el) return; clearInterval(window
   const aTxt=k=>{ const a=(ob.b.alerts||[]).find(x=>x.k===k); if(!a) return "";
     if(a.sent==="skip") return k==="hose"?"After hours: no hose notice.":"No notice.";
     if(a.sent==="no") return `<span style="color:var(--bad)">The phone notice couldn't be sent (no connection?).</span>`;
-    const p=PRI[a.pri]; return `${a.after?"After hours: "+p:p[0].toUpperCase()+p.slice(1)} phone notice scheduled${a.pri==="5"?", keeps alerting until opened":""}.`; };
+    const p=PRI[a.pri], col=a.pri==="5"?"var(--bad)":a.pri==="4"?"var(--acc)":"";
+    const t=`${a.after?"After hours: "+p:p[0].toUpperCase()+p.slice(1)} phone notice scheduled${a.pri==="5"?", keeps alerting until opened":""}.`;
+    return col?`<span style="color:${col};font-weight:600">${t}</span>`:t; };
   const st=new Date(ob.b.start), hose=new Date(st.getTime()+half*60000), done=new Date(st.getTime()+run*60000);
   const paint=()=>{ const now=Date.now(), left=t=>t-now>60000?` <span class="hint">(in ${hm((t-now)/60000)})</span>`:t>now?` <span class="hint">(any minute)</span>`:` <span class="hint">(now)</span>`;
     el.innerHTML=`<div class="stockcard" style="margin:10px 0"><div><b>Started ${clock(st)}</b>${ob.b.restarts?` <span class="hint">(restarted)</span>`:""}</div>
