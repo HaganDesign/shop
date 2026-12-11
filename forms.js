@@ -107,3 +107,22 @@ window.devStamp=function(snap,d){ var dev=window.shopDevice(), done=new WeakSet(
     for(var k in o) if(Object.prototype.hasOwnProperty.call(o,k)) w(o[k]); })(d); };
 // "Mike's phone" if admin named the code in Shop settings, else the code itself.
 window.devLabel=function(shop,code){ if(!code) return ""; var n=shop&&shop.devices&&shop.devices[code]; return n?n+" ("+code+")":"device "+code; };
+
+// ---------- Device block ----------
+// Admin can block a device code in Shop settings (blocked: {CODE: "when"}). On a blocked device every
+// form wipes what the shop forms keep in this browser (keys starting with f031: the saved shop key,
+// admin key, ICC key, initials...) and shows a no-access message. The device code itself stays, so it
+// stays blocked. A soft lock: a different device, or clearing the browser, gets past it; for someone
+// who would do that, change the shop password.
+window.devBlocked=function(shop){
+  var code=window.shopDevice?window.shopDevice():"";
+  if(!shop||!shop.blocked||!code||!shop.blocked[code]) return false;
+  try{ for(var i=localStorage.length-1;i>=0;i--){ var k=localStorage.key(i); if(k&&k.indexOf("f031")===0) localStorage.removeItem(k); } }catch(e){}
+  try{ for(var j=sessionStorage.length-1;j>=0;j--){ var s=sessionStorage.key(j); if(s&&s.indexOf("f031")===0) sessionStorage.removeItem(s); } }catch(e){}
+  document.title="No access";
+  if(!document.getElementById("devBlockedMsg")){
+    for(var c=0;c<document.body.children.length;c++) document.body.children[c].style.display="none";   // hidden, not removed, so the page's own code doesn't trip
+    var m=document.createElement("main"); m.id="devBlockedMsg"; m.setAttribute("style","max-width:440px;margin:60px auto;padding:0 20px;font-family:system-ui,Arial,sans-serif;color:#1b1f24;text-align:center");
+    m.innerHTML='<h1 style="font-size:22px">No access</h1><p style="line-height:1.5">This device no longer has access to the shop forms.</p><p style="color:#666;font-size:14px">Device '+code+'</p>';
+    document.body.appendChild(m); }
+  return true; };

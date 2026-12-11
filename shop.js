@@ -38,7 +38,7 @@ async function pullFile(path){
   if(!r.ok) throw new Error("GitHub answered "+r.status);
   const j=await r.json(); try{ return {d:JSON.parse(await jText(j)),sha:j.sha}; }catch(e){ throw new Error("A log file on GitHub isn't readable."); }
 }
-async function pull(){ const [a,b]=await Promise.all([pullFile(ICC_PATH),pullFile(CFG.path)]); S=a.d;
+async function pull(){ const [a,b]=await Promise.all([pullFile(ICC_PATH),pullFile(CFG.path)]); S=a.d; if(window.devBlocked&&window.devBlocked(S)) throw new Error("This device no longer has access.");
   const d=Object.assign(blank(),a.d||{}); return {d,sha:a.sha,f:b.d}; }
 async function push(d,sha,msg){
   const body={message:msg,content:b64e(JSON.stringify(d,null,1)),branch:CFG.branch||"main"}; if(sha) body.sha=sha;
@@ -137,15 +137,25 @@ function renderSeen(){ const el=$("sSeen"); if(!el) return; if(!SEEN){ el.innerH
   const D=I.devices||{}, un=Object.keys(SEEN).filter(c=>!D[c]).sort((a,b)=>SEEN[a].last<SEEN[b].last?1:-1);
   el.innerHTML=`<h3 style="margin:16px 0 4px;font-size:16px">Devices found in the logs, not named yet</h3>`+(un.length?`<p class="hint">Every save records the device and the initials typed on it. The initials are a hint, not proof: check whose phone it is before you name it.</p>`+un.map(c=>{ const m=SEEN[c], top=Object.entries(m.ini).sort((a,b)=>b[1]-a[1])[0];
       return `<div class="devrow" style="flex-wrap:wrap"><b>${esc(c)}</b><span>Initials: ${iniTxt(m)}<span class="hint" style="display:block">${[...m.forms].join(", ")}${m.last?` &middot; last ${dshort(m.last)}`:""}</span></span>
-        <input type="text" maxlength="40" data-seenname="${esc(c)}" value="${top?esc(top[0])+"'s phone":""}" style="flex:1;min-width:140px"><button type="button" class="btn alt small" data-seensave="${esc(c)}">Save name</button></div>`; }).join("")
+        <input type="text" maxlength="40" data-seenname="${esc(c)}" value="${top?esc(top[0])+"'s phone":""}" style="flex:1;min-width:140px"><button type="button" class="btn alt small" data-seensave="${esc(c)}">Save name</button>${blkBtn(c,window.shopDevice())}${blkTag(c)}</div>`; }).join("")
     :`<p class="hint">Every device in the logs has a name. Devices that haven't saved anything since device codes started won't show up yet.</p>`);
+  wireBlk(el);
   el.querySelectorAll("[data-seensave]").forEach(b=>b.onclick=()=>{ const c=b.dataset.seensave, n=el.querySelector(`[data-seenname="${c}"]`).value.trim();
     if(!n) return say($("sMsg"),"bad","Enter a name for "+c+", like Mike's phone or Shop PC.");
     save({devices:Object.assign({},I.devices||{},{[c]:n})},`Shop settings: device ${c} named`).then(ok=>{ if(ok===true) say($("sMsg"),"good",`Saved: ${esc(c)} is ${esc(n)}.`); }); }); }
+// Blocking: a blocked device's forms wipe what they keep in that browser and show No access.
+const isBlk=c=>!!(I.blocked&&I.blocked[c]);
+const blkTag=c=>isBlk(c)?`<span class="hint" style="display:block;color:var(--bad,#b3261e);font-weight:600">Blocked ${dshort(I.blocked[c])}</span>`:"";
+const blkBtn=(c,me)=>c===me?"":`<button type="button" class="btn alt small" data-devblk="${esc(c)}">${isBlk(c)?"Unblock":"Block"}</button>`;
+function wireBlk(root){ root.querySelectorAll("[data-devblk]").forEach(b=>b.onclick=()=>{ const c=b.dataset.devblk, nm=(I.devices||{})[c], who=nm?`${nm} (${c})`:c, B=Object.assign({},I.blocked||{});
+  if(isBlk(c)){ if(!confirm(`Unblock ${who}? It can use the forms again once someone enters the shop password on it.`)) return; delete B[c]; save({blocked:B},`Shop settings: device ${c} unblocked`); }
+  else { if(!confirm(`Block ${who}?\n\nThe next time a form opens on that device it shows "No access" and forgets the saved shop password, admin key and initials on it.\n\nThis stops casual use. Someone set on getting in could use another device, so if that's a worry, change the shop password too.`)) return;
+    B[c]=new Date().toISOString(); save({blocked:B},`Shop settings: device ${c} blocked`); } }); }
 function renderDevs(){ const D=I.devices||{}, me=window.shopDevice(), codes=Object.keys(D).sort();
   $("sDevMe").textContent=me+(D[me]?` (${D[me]})`:"");
-  $("sDevs").innerHTML=codes.length?codes.map(c=>`<div class="devrow"><b>${esc(c)}</b><span>${esc(D[c])}${c===me?' <span class="hint">(this device)</span>':""}${SEEN&&SEEN[c]?`<span class="hint" style="display:block">Initials: ${iniTxt(SEEN[c])}</span>`:""}</span><button type="button" class="btn alt small" data-devdel="${esc(c)}">Remove</button></div>`).join("")
+  $("sDevs").innerHTML=codes.length?codes.map(c=>`<div class="devrow"><b>${esc(c)}</b><span>${esc(D[c])}${c===me?' <span class="hint">(this device)</span>':""}${SEEN&&SEEN[c]?`<span class="hint" style="display:block">Initials: ${iniTxt(SEEN[c])}</span>`:""}${blkTag(c)}</span>${blkBtn(c,me)}<button type="button" class="btn alt small" data-devdel="${esc(c)}">Remove</button></div>`).join("")
     :`<p class="hint">No devices named yet. Read the code off the top of a form on each phone or computer and name it below.</p>`;
+  wireBlk($("sDevs"));
   $("sDevs").querySelectorAll("[data-devdel]").forEach(b=>b.onclick=()=>{ const c=b.dataset.devdel; if(!confirm(`Remove the name for ${c}? Its entries will show the code only.`)) return;
     save({devices:Object.fromEntries(Object.entries(I.devices||{}).filter(([k])=>k!==c))},`Shop settings: device ${c} unnamed`); });
   if(!$("sDevCode").value) $("sDevCode").placeholder=me;
