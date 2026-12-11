@@ -207,7 +207,7 @@ function renderRun(ob){ const el=$("bRun"); if(!el) return; clearInterval(window
     if(AL().topic&&run) $("bStartGo").insertAdjacentHTML("afterend",`<select id="bAlertMode" aria-label="Phone alerts for this run" style="max-width:220px"><option value="auto">Alerts: by shift hours</option><option value="urgent">Alerts: urgent</option><option value="quiet">Alerts: quiet (normal)</option><option value="off">Alerts: none this run</option></select>`);
     $("bStartGo").onclick=()=>setStart(ob.b.id,false); return; }
   const aTxt=k=>{ const a=(ob.b.alerts||[]).find(x=>x.k===k); if(!a) return "";
-    if(a.sent==="skip") return k==="hose"?"After hours: no hose notice.":"No notice.";
+    if(a.sent==="skip") return k==="hose"?"After hours: no hose notice.":a.after?"After hours: no done notice (set in Setup).":"No notice.";
     if(a.sent==="no") return `<span style="color:var(--bad)">The phone notice couldn't be sent (no connection?).</span>`;
     const p=PRI[a.pri], col=a.pri==="5"?"var(--bad)":a.pri==="4"?"var(--acc)":"";
     const t=`${a.after?"After hours: "+p:p[0].toUpperCase()+p.slice(1)} phone notice scheduled${a.pri==="5"?", keeps alerting until opened":""}.`;
