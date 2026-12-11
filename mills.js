@@ -40,7 +40,7 @@ async function pullFile(path){
   if(!r.ok) throw new Error("GitHub answered "+r.status);
   const j=await r.json(); try{ return {d:JSON.parse(await jText(j)),sha:j.sha}; }catch(e){ throw new Error("A log file on GitHub isn't readable."); }
 }
-async function pull(){ const [a,b,sh]=await Promise.all([pullFile(ICC_PATH),pullFile(CFG.path),pullFile(window.SHOP_SETTINGS_PATH||"shop-settings.json").catch(()=>({d:null}))]); S=sh.d;
+async function pull(){ const [a,b,sh]=await Promise.all([pullFile(ICC_PATH),pullFile(CFG.path),pullFile(window.SHOP_SETTINGS_PATH||"shop-settings.json").catch(()=>({d:null}))]); S=sh.d; if(window.devBlocked&&window.devBlocked(S)) throw new Error("This device no longer has access.");
   const d=Object.assign(blank(),a.d||{}); return {d,sha:a.sha,f:b.d}; }
 async function push(d,sha,msg){
   const body={message:msg,content:b64e(JSON.stringify(d,null,1)),branch:CFG.branch||"main"}; if(sha) body.sha=sha;

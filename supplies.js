@@ -34,7 +34,7 @@ let SH=null;   // shop-wide settings (Shop settings page): company name, logo, Q
 async function pullShop(){ try{ const r=await api(`contents/${encodeURIComponent(window.SHOP_SETTINGS_PATH||"shop-settings.json")}?ref=${encodeURIComponent(CFG.branch||"main")}&t=${Date.now()}`,{cache:"no-store",headers:OBJ});
   if(!r.ok) return null; const j=await r.json(); return JSON.parse(await jText(j)); }catch(e){ return null; } }
 async function pull(){ // read the log; a missing file is an empty log
-  pullShop().then(s=>{ SH=s; if(TOKEN&&!$("app").hidden) showBrand(); });
+  pullShop().then(s=>{ if(window.devBlocked&&window.devBlocked(s)) return; SH=s; if(TOKEN&&!$("app").hidden) showBrand(); });
   const r=await api(`contents/${encodeURIComponent(LOG_PATH).replace(/%2F/g,"/")}?ref=${encodeURIComponent(CFG.branch||"main")}&t=${Date.now()}`,{cache:"no-store",headers:OBJ});
   if(r.status===404) return {d:blank(),sha:null};
   if(r.status===401||r.status===403) throw Object.assign(new Error("auth"),{auth:true});

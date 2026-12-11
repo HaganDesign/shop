@@ -71,7 +71,7 @@ async function dataKey(kw){   // kw: the wrapped key in the file (null if the fi
   catch(e){ if(!OLDPW) throw needPw("old"); try{ raw=await unwrapKey(kw,OLDPW); }catch(e2){ OLDPW=null; throw needPw("old"); } KW=await wrapKey(raw,PW); }   // shop password changed: re-lock the key with the new one
   KEY=await importRaw(raw); keepKey(raw); return KEY; }
 function alertOf(d){ const keep=I; I=d; try{ const h=eHand(); return {qty:h.qty,per:d.spec.per||8,lowSets:d.lowSets||0,at:new Date().toISOString()}; } finally{ I=keep; } }
-async function pull(){ const [a,b,sh]=await Promise.all([pullFile(ICC_PATH),pullFile(CFG.path),pullFile(window.SHOP_SETTINGS_PATH||"shop-settings.json").catch(()=>({d:null}))]); S=sh.d;
+async function pull(){ const [a,b,sh]=await Promise.all([pullFile(ICC_PATH),pullFile(CFG.path),pullFile(window.SHOP_SETTINGS_PATH||"shop-settings.json").catch(()=>({d:null}))]); S=sh.d; if(window.devBlocked&&window.devBlocked(S)) throw new Error("This device no longer has access.");
   let raw=a.d; WAS_PLAIN=!!(raw&&!raw.enc);
   if(raw&&raw.enc){ FILEKW=raw.kw; let txt;
     try{ txt=await aesDec(await dataKey(raw.kw),raw.enc); }
