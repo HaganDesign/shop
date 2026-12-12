@@ -174,8 +174,12 @@ function recentRuns(){ const L=[]; I.sets.forEach(s=>s.burns.forEach(b=>{ const 
 // ---------- Phone alerts (ntfy) ----------
 // Shift hours decide how loud: inside the shift the during-shift priority (urgent keeps alerting),
 // after hours / non-work days / days off the after-hours one, and the hose notice is skipped.
-const ALERT_DEF={topic:"",on:true,dur:"5",aft:"4",start:"",end:"",days:[1,2,3,4,5],off:[]};
+const ALERT_DEF={topic:"",who:"",people:[],on:true,dur:"5",aft:"4",start:"",end:"",days:[1,2,3,4,5],off:[]};
 const AL=()=>Object.assign({},ALERT_DEF,I.alerts||{});
+// People who can get alerts, each with their own topic. A.topic/A.who is the one picked now (what gets sent to).
+// An older log with just a topic shows it as one row with no initials yet.
+const peopleOf=A=>(A.people&&A.people.length)?A.people:(A.topic?[{sign:"",topic:A.topic}]:[]);
+const TOPIC_OK=t=>/^[A-Za-z0-9_-]{1,64}$/.test(t);
 const ymd=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 const tmin=s=>{ const m=/^(\d{1,2}):(\d{2})$/.exec(s||""); return m?(+m[1])*60+(+m[2]):NaN; };
 function inShift(t){ const A=AL(), day=ymd(t);
@@ -205,11 +209,17 @@ async function sendPlan(plan){ const A=AL();
 function renderAlertSw(){ const A=AL(), when=iso=>{ const d=new Date(iso); return `${d.getMonth()+1}/${d.getDate()} ${d.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}`; };
   ["bAlertSw","aSw"].forEach(id=>{ const el=$(id); if(!el) return;
     if(!A.topic){ el.innerHTML=id==="aSw"?"":`<div class="hint" style="margin:6px 0">Phone alerts: not set up (Setup).</div>`; return; }
-    const on=A.on!==false, who=A.onBy?` <span class="hint">(${on?"on":"off"} by ${A.onBy}${A.onAt?" "+when(A.onAt):""})</span>`:"";
+    const P=peopleOf(A), cur=P.findIndex(p=>p.topic===A.topic&&(p.sign||"")===(A.who||"")), ci=cur<0?P.findIndex(p=>p.topic===A.topic):cur;
+    const pick=P.length>1?`<select data-alwho aria-label="Who gets the alerts" style="max-width:150px">${P.map((p,i)=>`<option value="${i}"${i===ci?" selected":""}>To ${esc(p.sign||"(no initials)")}</option>`).join("")}</select>`
+      :`<span>to <b>${esc((P[0]&&P[0].sign)||"(no initials)")}</b></span>`;
+    const on=A.on!==false, who=A.onBy?` <span class="hint">(${on?"set":"off"} by ${A.onBy}${A.onAt?" "+when(A.onAt):""})</span>`:"";
     el.innerHTML=`<div class="stockcard" style="margin:8px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-color:${on?"var(--good)":"var(--line)"};background:${on?"#eef7f1":"#f3f5f7"}">
-      <span style="font-weight:700;color:${on?"var(--good)":"var(--soft)"}">${on?"&#128276; Phone alerts ON":"&#128277; Phone alerts OFF"}</span>${who}
+      <span style="font-weight:700;color:${on?"var(--good)":"var(--soft)"}">${on?"&#128276; Phone alerts ON":"&#128277; Phone alerts OFF"}</span>${pick}${who}
       <button type="button" class="btn alt small" data-alsw style="margin-left:auto">${on?"Turn off":"Turn on"}</button></div>`;
-    el.querySelector("[data-alsw]").onclick=()=>flipAlerts(!on); }); }
+    el.querySelector("[data-alsw]").onclick=()=>flipAlerts(!on);
+    const s=el.querySelector("[data-alwho]"); if(s) s.onchange=()=>pickAlerts(P[+s.value]); }); }
+async function pickAlerts(p){ if(!p) return; const by=mySign()||"?", at=new Date().toISOString();
+  if(await commit(d=>{ d.alerts=Object.assign({},ALERT_DEF,d.alerts||{},{topic:p.topic,who:p.sign||"",onBy:by,onAt:at}); },`ICC phone alerts to ${p.sign||"?"}`)) { renderEntry(); if(adminOK) renderSetup(); } }
 async function flipAlerts(on){ const ob=openBurn(), pend=ob&&(ob.b.alerts||[]).some(a=>a.sent==="yes"&&new Date(a.at)>Date.now());
   if(!on&&pend&&!confirm("Turn phone alerts off?\n\nNotices already scheduled for the part running now will still come. New starts won't send any.")) return;
   const by=mySign()||"?", at=new Date().toISOString();
@@ -471,7 +481,7 @@ function renderSetup(){ adminView(); renderAlertSw(); $("sSign").value=mySign();
   $("sPN").value=I.pn; $("sForm").value=I.form; $("sRev").value=I.rev;
   $("sOrb").value=f4(I.spec.orbit); $("sYp").value=f4(I.spec.yp); $("sYm").value=f4(I.spec.ym); $("sStep").value=f4(I.spec.step);
   $("sBurns").value=I.spec.burns; $("sPer").value=I.spec.per; $("sFilt").value=I.spec.filt; $("sRunH").value=I.runMin>0?Math.floor(I.runMin/60):""; $("sRunM").value=I.runMin>0?String(I.runMin%60).padStart(2,"0"):"";
-  { const A=AL(); $("aTopic").value=A.topic; $("aDur").value=A.dur; $("aAft").value=A.aft; $("aStart").value=A.start; $("aEnd").value=A.end;
+  { const A=AL(); renderPeople(); $("aDur").value=A.dur; $("aAft").value=A.aft; $("aStart").value=A.start; $("aEnd").value=A.end;
     $("aDays").innerHTML=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map((n,i)=>`<label style="display:flex;gap:4px;align-items:center;font-weight:400"><input type="checkbox" data-aday="${i}"${A.days.includes(i)?" checked":""}>${n}</label>`).join("");
     $("aDays").querySelectorAll("[data-aday]").forEach(c=>c.onchange=()=>saveAlerts({days:[...$("aDays").querySelectorAll("[data-aday]:checked")].map(x=>+x.dataset.aday)}));
     const md=s=>{ const [y,m,d]=s.split("-"); return `${+m}/${+d}/${y.slice(2)}`; };
@@ -536,17 +546,38 @@ const setSpec=(key,id,isInt)=>$(id).addEventListener("change",()=>{ if(!adminOK)
 setSpec("orbit","sOrb"); setSpec("yp","sYp"); setSpec("ym","sYm"); setSpec("step","sStep"); setSpec("burns","sBurns",1); setSpec("per","sPer",1); setSpec("filt","sFilt",1);
 [["pn","sPN"],["form","sForm"],["rev","sRev"]].forEach(([k,id])=>$(id).addEventListener("change",()=>{ if(!adminOK) return; const v=$(id).value.trim()||blank()[k]; commit(d=>{ d[k]=v; },`ICC setup: ${k}`); }));
 function saveAlerts(patch){ if(!adminOK) return; commit(d=>{ d.alerts=Object.assign({},ALERT_DEF,d.alerts||{},patch); },"ICC setup: phone alerts"); }
-$("aTopic").addEventListener("change",()=>{ const t=$("aTopic").value.trim(); if(t&&!/^[A-Za-z0-9_-]{1,64}$/.test(t)){ say($("aMsg"),"bad","The topic can only have letters, numbers, - and _."); return; } saveAlerts({topic:t}); });
+// Who gets the alerts: list in Setup (admin). Editing or removing the picked person keeps topic/who in step.
+function renderPeople(){ const A=AL(), P=peopleOf(A), el=$("aPeople"); if(!el) return;
+  el.innerHTML=P.length?P.map((p,i)=>{ const act=p.topic===A.topic&&(p.sign||"")===(A.who||"");
+    return `<div class="row3" style="align-items:end"><label class="f">Initials<input data-ps="${i}" type="text" maxlength="8" autocapitalize="characters" value="${esc(p.sign||"")}"${p.sign?"":` placeholder="add initials"`}></label>
+      <label class="f">ntfy topic${act?` <span style="color:var(--good)">(picked)</span>`:""}<input data-pt="${i}" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(p.topic)}"></label>
+      <button type="button" class="btn alt small" data-pdel="${i}">Remove</button></div>`; }).join(""):`<p class="hint">Nobody yet. Add initials and a topic below. No one listed = no phone alerts.</p>`;
+  const save=(L,extra)=>saveAlerts(Object.assign({people:L},extra||{}));
+  el.querySelectorAll("[data-ps]").forEach(x=>x.onchange=()=>{ const i=+x.dataset.ps, L=P.map(p=>Object.assign({},p)), v=x.value.trim().toUpperCase(), was=L[i];
+    const act=was.topic===A.topic&&(was.sign||"")===(A.who||""); L[i]=Object.assign({},was,{sign:v}); save(L,act?{who:v}:null); });
+  el.querySelectorAll("[data-pt]").forEach(x=>x.onchange=()=>{ const i=+x.dataset.pt, t=x.value.trim(), L=P.map(p=>Object.assign({},p)), was=L[i];
+    if(!TOPIC_OK(t)) { x.value=was.topic; return say($("aMsg"),"bad","The topic can only have letters, numbers, - and _."); }
+    const act=was.topic===A.topic&&(was.sign||"")===(A.who||""); L[i]=Object.assign({},was,{topic:t}); save(L,act?{topic:t}:null); });
+  el.querySelectorAll("[data-pdel]").forEach(x=>x.onclick=()=>{ const i=+x.dataset.pdel, was=P[i];
+    if(!confirm(`Remove ${was.sign||"this person"} from phone alerts?`)) return;
+    const L=P.filter((_,j)=>j!==i), act=was.topic===A.topic&&(was.sign||"")===(A.who||"");
+    save(L,act?(L[0]?{topic:L[0].topic,who:L[0].sign||""}:{topic:"",who:""}):null); }); }
+$("aPAdd").addEventListener("click",()=>{ if(!adminOK) return; const s=$("aNewSign").value.trim().toUpperCase(), t=$("aNewTopic").value.trim(), A=AL(), P=peopleOf(A);
+  if(!s) return say($("aMsg"),"bad","Enter their initials.");
+  if(!TOPIC_OK(t)) return say($("aMsg"),"bad","Enter their ntfy topic (letters, numbers, - and _ only).");
+  if(P.some(p=>(p.sign||"")===s)) return say($("aMsg"),"bad",`${s} is already on the list.`);
+  $("aNewSign").value=""; $("aNewTopic").value=""; say($("aMsg"),"","");
+  saveAlerts(Object.assign({people:P.concat([{sign:s,topic:t}])},A.topic?{}:{topic:t,who:s})); });
 ["aDur","aAft"].forEach(id=>$(id).addEventListener("change",()=>saveAlerts({[id==="aDur"?"dur":"aft"]:$(id).value})));
 ["aStart","aEnd"].forEach(id=>$(id).addEventListener("change",()=>saveAlerts({[id==="aStart"?"start":"end"]:$(id).value})));
 $("aOffAdd").addEventListener("click",()=>{ const f=$("aOffFrom").value, t=$("aOffTo").value||f;
   if(!f) return say($("aMsg"),"bad","Pick the first day off.");
   if(t<f) return say($("aMsg"),"bad","The last day off can't be before the first.");
   $("aOffFrom").value=""; $("aOffTo").value=""; saveAlerts({off:AL().off.concat([{from:f,to:t}])}); });
-$("aTest").addEventListener("click",async()=>{ const A=AL(); if(!A.topic) return say($("aMsg"),"bad","Enter the ntfy topic first.");
+$("aTest").addEventListener("click",async()=>{ const A=AL(); if(!A.topic) return say($("aMsg"),"bad","Add someone to the list first.");
   say($("aMsg"),"","Sending...");
   try{ const ok=await ntfySend(A.topic,"ICC: test notice","This is how the check-back notices will come in.",A.dur);
-    say($("aMsg"),ok?"good":"bad",ok?`Sent at ${PRI[A.dur]} priority. It should arrive in a few seconds.`:"ntfy didn't take it. Check the topic name."); }
+    say($("aMsg"),ok?"good":"bad",ok?`Sent to ${esc(A.who||"the picked topic")} at ${PRI[A.dur]} priority. It should arrive in a few seconds.`:"ntfy didn't take it. Check the topic name."); }
   catch(e){ say($("aMsg"),"bad","Couldn't reach ntfy.sh. Check the internet connection."); } });
 ["sRunH","sRunM"].forEach(id=>$(id).addEventListener("change",()=>{ if(!adminOK) return;
   const h=$("sRunH").value.trim(), mi=$("sRunM").value.trim(), m=(h||mi)?(+h||0)*60+(+mi||0):0;

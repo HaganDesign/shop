@@ -265,10 +265,14 @@ table.log th{font-size:12px;color:var(--soft);text-transform:uppercase;letter-sp
       <p class="hint" id="sRunHint"></p>
       <p class="hint">Each burn adds the step to the orbit and to both depths (Y- goes more negative). The machine picked here is the one whose F-031 filter changes reset the filter count, and the reminder links straight to it.</p>
       <h2 style="margin-top:22px">Phone alerts</h2>
-      <p class="hint">When someone taps Machine started, the tool schedules notices in the ntfy app: move the flush hose at half the typical burn, and done at the full time. Everyone subscribed to the topic gets them. The notices never include part or serial numbers.</p>
+      <p class="hint">When someone taps Machine started, the tool schedules notices in the ntfy app: move the flush hose at half the typical burn, and done at the full time. Only the person picked below gets them (everyone subscribed to their topic). The notices never include part or serial numbers.</p>
       <div id="aSw"></div>
+      <div class="f" style="margin-top:6px"><span style="font-weight:600">Who gets the alerts</span>
+        <p class="hint" style="margin:2px 0 6px">Each person subscribes to their own topic in the ntfy app. Pick who gets them on the burn screen or here; hand the job off by switching to their initials.</p>
+        <div id="aPeople"></div>
+        <div class="row3"><label class="f">Initials<input id="aNewSign" type="text" maxlength="8" autocapitalize="characters"></label><label class="f">ntfy topic<input id="aNewTopic" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label><button type="button" class="btn alt small" id="aPAdd">Add</button></div>
+      </div>
       <div class="row2">
-        <label class="f">ntfy topic<input id="aTopic" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="blank = no phone alerts"></label>
         <label class="f">During the shift<select id="aDur"><option value="5">Urgent (keeps alerting)</option><option value="4">High (one buzz)</option></select></label>
         <label class="f">Shift starts<input id="aStart" type="time"></label>
         <label class="f">Shift ends<input id="aEnd" type="time"></label>
@@ -278,7 +282,7 @@ table.log th{font-size:12px;color:var(--soft);text-transform:uppercase;letter-sp
       <p class="hint">After hours the flush hose notice is skipped, since nobody is there to move it. Only the done notice goes out.</p>
       <div class="f" style="margin-top:10px"><span style="font-weight:600">Days off (shop closed)</span><div id="aOff"></div></div>
       <div class="row3"><label class="f">From<input id="aOffFrom" type="date"></label><label class="f">To<input id="aOffTo" type="date"></label><button type="button" class="btn alt small" id="aOffAdd">Add</button></div>
-      <div class="btns"><button type="button" class="btn alt small" id="aTest">Send a test notice now</button></div>
+      <div class="btns"><button type="button" class="btn alt small" id="aTest">Send a test notice to whoever is picked</button></div>
       <div id="aMsg"></div>
       <h2 style="margin-top:22px">Form</h2>
       <div class="row2">
@@ -299,5 +303,5 @@ table.log th{font-size:12px;color:var(--soft);text-transform:uppercase;letter-sp
 <script>window.addEventListener("error",function(e){var d=document.getElementById("loadErr");if(!d){d=document.createElement("div");d.id="loadErr";d.style.cssText="max-width:560px;margin:30px auto;padding:16px;border:2px solid #b3261e;border-radius:10px;font:16px Arial,sans-serif;background:#fff";document.body.appendChild(d);}d.innerHTML="<b>This page didn't load right.</b><br>It may be half updated. Wait a minute, then reload with <b>?v="+Date.now().toString().slice(-4)+"</b> on the end of the address.<br><small>"+(e.message||"")+"</small>";});</script>
 <script src="forms.js?v=20261211b"></script>
 <script src="qr.js?v=20261201a"></script>
-<script src="icc.js?v=20261212a"></script>
+<script src="icc.js?v=20261212b"></script>
 </body></html>
