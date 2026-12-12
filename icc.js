@@ -174,7 +174,7 @@ function recentRuns(){ const L=[]; I.sets.forEach(s=>s.burns.forEach(b=>{ const 
 // ---------- Phone alerts (ntfy) ----------
 // Shift hours decide how loud: inside the shift the during-shift priority (urgent keeps alerting),
 // after hours / non-work days / days off the after-hours one, and the hose notice is skipped.
-const ALERT_DEF={topic:"",dur:"5",aft:"4",start:"",end:"",days:[1,2,3,4,5],off:[]};
+const ALERT_DEF={topic:"",on:true,dur:"5",aft:"4",start:"",end:"",days:[1,2,3,4,5],off:[]};
 const AL=()=>Object.assign({},ALERT_DEF,I.alerts||{});
 const ymd=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 const tmin=s=>{ const m=/^(\d{1,2}):(\d{2})$/.exec(s||""); return m?(+m[1])*60+(+m[2]):NaN; };
@@ -185,7 +185,7 @@ function inShift(t){ const A=AL(), day=ymd(t);
   const m=t.getHours()*60+t.getMinutes(); return m>=s&&m<e; }
 const PRI={"5":"urgent","4":"high","3":"normal"};
 // What each check-back gets, for a run started at st. mode: auto | urgent | quiet | off
-function alertPlan(st,mode){ const A=AL(), run=I.runMin>0?I.runMin:0; if(!A.topic||!run||mode==="off") return [];
+function alertPlan(st,mode){ const A=AL(), run=I.runMin>0?I.runMin:0; if(!A.topic||A.on===false||!run||mode==="off") return [];
   const half=Math.round(run/2), L=[];
   [["hose",new Date(st.getTime()+half*60000)],["done",new Date(st.getTime()+run*60000)]].forEach(([k,t])=>{
     const shift=inShift(t); let pri=mode==="urgent"?"5":mode==="quiet"?"3":shift?A.dur:(k==="hose"?"0":A.aft);
@@ -200,11 +200,25 @@ async function sendPlan(plan){ const A=AL();
       a.k==="hose"?"About half way through the cut. Time to move the flush hose to the other side.":"The ICC cut should be done or close to it.",a.pri,a.at)?"yes":"no"; }
     catch(e){ a.sent="no"; } }
   return plan; }
+// Master on/off for phone alerts, shown at a glance on the burn screen and in Setup. Anyone can flip it;
+// who and when is kept so it's clear why the phone went quiet.
+function renderAlertSw(){ const A=AL(), when=iso=>{ const d=new Date(iso); return `${d.getMonth()+1}/${d.getDate()} ${d.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}`; };
+  ["bAlertSw","aSw"].forEach(id=>{ const el=$(id); if(!el) return;
+    if(!A.topic){ el.innerHTML=id==="aSw"?"":`<div class="hint" style="margin:6px 0">Phone alerts: not set up (Setup).</div>`; return; }
+    const on=A.on!==false, who=A.onBy?` <span class="hint">(${on?"on":"off"} by ${A.onBy}${A.onAt?" "+when(A.onAt):""})</span>`:"";
+    el.innerHTML=`<div class="stockcard" style="margin:8px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-color:${on?"var(--good)":"var(--line)"};background:${on?"#eef7f1":"#f3f5f7"}">
+      <span style="font-weight:700;color:${on?"var(--good)":"var(--soft)"}">${on?"&#128276; Phone alerts ON":"&#128277; Phone alerts OFF"}</span>${who}
+      <button type="button" class="btn alt small" data-alsw style="margin-left:auto">${on?"Turn off":"Turn on"}</button></div>`;
+    el.querySelector("[data-alsw]").onclick=()=>flipAlerts(!on); }); }
+async function flipAlerts(on){ const ob=openBurn(), pend=ob&&(ob.b.alerts||[]).some(a=>a.sent==="yes"&&new Date(a.at)>Date.now());
+  if(!on&&pend&&!confirm("Turn phone alerts off?\n\nNotices already scheduled for the part running now will still come. New starts won't send any.")) return;
+  const by=mySign()||"?", at=new Date().toISOString();
+  if(await commit(d=>{ d.alerts=Object.assign({},ALERT_DEF,d.alerts||{},{on,onBy:by,onAt:at}); },`ICC phone alerts ${on?"on":"off"}`)) renderEntry(); }
 function renderRun(ob){ const el=$("bRun"); if(!el) return; clearInterval(window._runTick);
   const run=I.runMin>0?I.runMin:0, half=Math.round(run/2);
   if(!ob.b.start){ el.innerHTML=`<div class="stockcard" style="margin:10px 0"><div class="btns" style="margin:0"><button type="button" class="btn" id="bStartGo">Machine started</button></div>
     <div class="hint" style="margin-top:6px">Tap when you press start on the machine.${run?` It works out when to move the flush hose (about ${hm(half)} in) and when it should be done (about ${hm(run)}).`:" Set a typical burn time in Setup to get check-back times."}</div></div>`;
-    if(AL().topic&&run) $("bStartGo").insertAdjacentHTML("afterend",`<select id="bAlertMode" aria-label="Phone alerts for this run" style="max-width:220px"><option value="auto">Alerts: by shift hours</option><option value="urgent">Alerts: urgent</option><option value="quiet">Alerts: quiet (normal)</option><option value="off">Alerts: none this run</option></select>`);
+    if(AL().topic&&AL().on!==false&&run) $("bStartGo").insertAdjacentHTML("afterend",`<select id="bAlertMode" aria-label="Phone alerts for this run" style="max-width:220px"><option value="auto">Alerts: by shift hours</option><option value="urgent">Alerts: urgent</option><option value="quiet">Alerts: quiet (normal)</option><option value="off">Alerts: none this run</option></select>`);
     $("bStartGo").onclick=()=>setStart(ob.b.id,false); return; }
   const aTxt=k=>{ const a=(ob.b.alerts||[]).find(x=>x.k===k); if(!a) return "";
     if(a.sent==="skip") return k==="hose"?"After hours: no hose notice.":a.after?"After hours: no done notice (set in Setup).":"No notice.";
@@ -305,6 +319,7 @@ let editId=null;
 function fillVals(v){ $("bOrb").value=f4(v.orbit); $("bYp").value=f4(v.yp); $("bYm").value=f4(v.ym); }
 function setDiff(on){ $("bDiff").checked=on; ["bOrb","bYp","bYm"].forEach(id=>$(id).readOnly=!on); }
 function renderEntry(){
+  renderAlertSw();
   document.querySelectorAll(".nBurns").forEach(e=>e.textContent=I.spec.burns); document.querySelectorAll(".nSet").forEach(e=>e.textContent=I.spec.per);
   const fs=burnsSinceFilter(), h=eHand();
   let ban="";
@@ -452,7 +467,7 @@ $("pPrint").addEventListener("click",()=>{ const L=I.sets.filter(inRange); if(!L
   say($("rMsg")); $("printArea").innerHTML=L.map(sheetHtml).join(""); window.print(); });
 
 // ---------- setup ----------
-function renderSetup(){ adminView(); $("sSign").value=mySign(); if(!adminOK) return;
+function renderSetup(){ adminView(); renderAlertSw(); $("sSign").value=mySign(); if(!adminOK) return;
   $("sPN").value=I.pn; $("sForm").value=I.form; $("sRev").value=I.rev;
   $("sOrb").value=f4(I.spec.orbit); $("sYp").value=f4(I.spec.yp); $("sYm").value=f4(I.spec.ym); $("sStep").value=f4(I.spec.step);
   $("sBurns").value=I.spec.burns; $("sPer").value=I.spec.per; $("sFilt").value=I.spec.filt; $("sRunH").value=I.runMin>0?Math.floor(I.runMin/60):""; $("sRunM").value=I.runMin>0?String(I.runMin%60).padStart(2,"0"):"";
