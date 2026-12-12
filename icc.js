@@ -207,8 +207,21 @@ async function sendPlan(plan){ const A=AL();
 // Master on/off for phone alerts, shown at a glance on the burn screen and in Setup. Anyone can flip it;
 // who and when is kept so it's clear why the phone went quiet.
 function renderAlertSw(){ const A=AL(), when=iso=>{ const d=new Date(iso); return `${d.getMonth()+1}/${d.getDate()} ${d.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}`; };
-  ["bAlertSw","aSw"].forEach(id=>{ const el=$(id); if(!el) return;
-    if(!A.topic){ el.innerHTML=id==="aSw"?"":`<div class="hint" style="margin:6px 0">Phone alerts: not set up (Setup).</div>`; return; }
+  // Burn screen: a small bell + initials tucked into the right end of the tally box (no extra height).
+  // Tap the bell to turn alerts on/off; tap the initials to hand off when more than one person is listed.
+  const tl=document.querySelector("#bTally .tally");
+  if(tl){ const old=tl.querySelector("[data-alchip]"); if(old) old.remove(); const P=peopleOf(A); if(A.topic&&P.length){ const on=A.on!==false;
+    const ci=Math.max(0,P.findIndex(p=>p.topic===A.topic&&(p.sign||"")===(A.who||"")));
+    const nm=esc(P[ci].sign||"?"), tip=A.onBy?` (${on?"set":"off"} by ${esc(A.onBy)})`:"";
+    tl.insertAdjacentHTML("beforeend",`<span data-alchip style="margin-left:auto;display:flex;align-items:center;gap:4px">
+      <button type="button" data-albell title="Phone alerts ${on?"on":"off"}${tip}. Tap to turn ${on?"off":"on"}." aria-label="Phone alerts ${on?"on":"off"}, tap to turn ${on?"off":"on"}"
+        style="font-size:20px;line-height:1;padding:5px 7px;border-radius:8px;cursor:pointer;border:2px solid ${on?"var(--good)":"var(--line)"};background:${on?"#eef7f1":"#f3f5f7"};${on?"":"filter:grayscale(1);opacity:.7"}">${on?"&#128276;":"&#128277;"}</button>
+      ${P.length>1?`<select data-alwho aria-label="Who gets the phone alerts" style="font-weight:700;padding:4px;color:${on?"var(--good)":"var(--soft)"}">${P.map((p,i)=>`<option value="${i}"${i===ci?" selected":""}>${esc(p.sign||"?")}</option>`).join("")}</select>`
+        :`<b style="color:${on?"var(--good)":"var(--soft)"}">${nm}</b>`}</span>`);
+    tl.querySelector("[data-albell]").onclick=()=>flipAlerts(!on);
+    const s=tl.querySelector("[data-alwho]"); if(s) s.onchange=()=>pickAlerts(P[+s.value]); } }
+  ["aSw"].forEach(id=>{ const el=$(id); if(!el) return;
+    if(!A.topic){ el.innerHTML=""; return; }
     const P=peopleOf(A), cur=P.findIndex(p=>p.topic===A.topic&&(p.sign||"")===(A.who||"")), ci=cur<0?P.findIndex(p=>p.topic===A.topic):cur;
     const pick=P.length>1?`<select data-alwho aria-label="Who gets the alerts" style="max-width:150px">${P.map((p,i)=>`<option value="${i}"${i===ci?" selected":""}>To ${esc(p.sign||"(no initials)")}</option>`).join("")}</select>`
       :`<span>to <b>${esc((P[0]&&P[0].sign)||"(no initials)")}</b></span>`;
@@ -329,7 +342,6 @@ let editId=null;
 function fillVals(v){ $("bOrb").value=f4(v.orbit); $("bYp").value=f4(v.yp); $("bYm").value=f4(v.ym); }
 function setDiff(on){ $("bDiff").checked=on; ["bOrb","bYp","bYm"].forEach(id=>$(id).readOnly=!on); }
 function renderEntry(){
-  renderAlertSw();
   document.querySelectorAll(".nBurns").forEach(e=>e.textContent=I.spec.burns); document.querySelectorAll(".nSet").forEach(e=>e.textContent=I.spec.per);
   const fs=burnsSinceFilter(), h=eHand();
   let ban="";
@@ -338,7 +350,7 @@ function renderEntry(){
   else if(fs&&I.spec.filt&&fs.n>=I.spec.filt-(cutting?0:1)) ban+=`<div class="banner warn"><b>Filters are due after ${cutting?"this":"the next"} burn</b> (burn ${I.spec.filt} since the last change on ${fmtDate(fs.lf.date)}). Change them with the electrodes.</div>`;
   if(h.qty<(I.spec.per||8)) ban+=`<div class="banner bad">Only ${h.qty} electrodes on hand, less than one set. Tell the admin.</div>`;
   else if(lowAt()&&h.qty<=lowAt()) ban+=`<div class="banner warn"><b>Order electrodes.</b> ${h.qty} on hand, ${Math.floor(h.qty/I.spec.per)} set${Math.floor(h.qty/I.spec.per)===1?"":"s"} left (the reorder point is ${I.lowSets}). Let the admin know.</div>`;
-  $("bBanner").innerHTML=ban; $("bTally").innerHTML=tallyHtml();
+  $("bBanner").innerHTML=ban; $("bTally").innerHTML=tallyHtml(); renderAlertSw();
   const pOpen=$("bPartsBox")&&$("bPartsBox").open; renderParts(); if(pOpen&&$("bPartsBox")) $("bPartsBox").open=true;
   if(editId){ const {s,b}=findBurn(editId)||{}; if(!s) return stopEdit();
     $("bHead").innerHTML=`<b>Editing burn ${s.burns.indexOf(b)+1} of set ${setNo(s)}</b><span class="hint">Change what you need and tap Save changes.</span>`; $("bNew").hidden=true; $("bChipBox").hidden=true; $("bFinish").hidden=true; $("bForm").hidden=false; $("rcBox").hidden=true; $("bOp5").hidden=true; return; }
