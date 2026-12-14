@@ -197,11 +197,20 @@ function alertPlan(st,mode){ const A=AL(), run=I.runMin>0?I.runMin:0; if(!A.topi
   return L; }
 async function ntfySend(topic,title,body,pri,at){ const h={"Title":title,"Priority":String(pri),"Tags":pri==="5"?"rotating_light":"hourglass"};
   if(at){ const s=Math.round(new Date(at).getTime()/1000); if(s-Date.now()/1000>15) h["Delay"]=String(s); }
-  const r=await fetch("https://ntfy.sh/"+encodeURIComponent(topic),{method:"POST",headers:h,body}); return r.ok; }
+  const r=await fetch("https://ntfy.sh/"+encodeURIComponent(topic),{method:"POST",headers:h,body}); if(!r.ok) return "";
+  try{ const j=await r.json(); return j&&j.id?String(j.id):"sent"; }catch(e){ return "sent"; } }
+// Cancel notices still waiting on the ntfy server (part logged early, restarted, or alerts turned off).
+// ntfy removes a scheduled message on DELETE /topic/<message id>. If that fails the notice just comes, as before.
+async function ntfyCancel(list){ const out=[];
+  for(const a of list||[]){ if(a.sent!=="yes"||!a.id||a.id==="sent"||!(new Date(a.at)>Date.now()+5000)) continue;
+    try{ const r=await fetch("https://ntfy.sh/"+encodeURIComponent(a.tp||AL().topic)+"/"+encodeURIComponent(a.id),{method:"DELETE"}); if(r.ok) out.push(a.id); }catch(e){} }
+  return out; }
+const markCancelled=(b,ids)=>{ if(ids.length&&b.alerts) b.alerts.forEach(a=>{ if(ids.includes(a.id)) a.sent="cancelled"; }); };
 async function sendPlan(plan){ const A=AL();
   for(const a of plan){ if(a.pri==="0"){ a.sent="skip"; continue; }
-    try{ a.sent=await ntfySend(A.topic,a.k==="hose"?"ICC: move the flush hose":"ICC: part should be close to done",
-      a.k==="hose"?"About half way through the cut. Time to move the flush hose to the other side.":"The ICC cut should be done or close to it.",a.pri,a.at)?"yes":"no"; }
+    try{ const id=await ntfySend(A.topic,a.k==="hose"?"ICC: move the flush hose":"ICC: part should be close to done",
+      a.k==="hose"?"About half way through the cut. Time to move the flush hose to the other side.":"The ICC cut should be done or close to it.",a.pri,a.at);
+      a.sent=id?"yes":"no"; if(id){ a.id=id; a.tp=A.topic; } }
     catch(e){ a.sent="no"; } }
   return plan; }
 // Master on/off for phone alerts, shown at a glance on the burn screen and in Setup. Anyone can flip it;
@@ -234,9 +243,9 @@ function renderAlertSw(){ const A=AL(), when=iso=>{ const d=new Date(iso); retur
 async function pickAlerts(p){ if(!p) return; const by=mySign()||"?", at=new Date().toISOString();
   if(await commit(d=>{ d.alerts=Object.assign({},ALERT_DEF,d.alerts||{},{topic:p.topic,who:p.sign||"",onBy:by,onAt:at}); },`ICC phone alerts to ${p.sign||"?"}`)) { renderEntry(); if(adminOK) renderSetup(); } }
 async function flipAlerts(on){ const ob=openBurn(), pend=ob&&(ob.b.alerts||[]).some(a=>a.sent==="yes"&&new Date(a.at)>Date.now());
-  if(!on&&pend&&!confirm("Turn phone alerts off?\n\nNotices already scheduled for the part running now will still come. New starts won't send any.")) return;
-  const by=mySign()||"?", at=new Date().toISOString();
-  if(await commit(d=>{ d.alerts=Object.assign({},ALERT_DEF,d.alerts||{},{on,onBy:by,onAt:at}); },`ICC phone alerts ${on?"on":"off"}`)) renderEntry(); }
+  if(!on&&pend&&!confirm("Turn phone alerts off?\n\nNotices still waiting for the part running now will be cancelled. New starts won't send any.")) return;
+  const by=mySign()||"?", at=new Date().toISOString(), canc=!on&&ob?await ntfyCancel(ob.b.alerts):[], bid=ob&&ob.b.id;
+  if(await commit(d=>{ if(canc.length) for(const s of d.sets){ const b=s.burns.find(x=>x.id===bid); if(b) markCancelled(b,canc); } d.alerts=Object.assign({},ALERT_DEF,d.alerts||{},{on,onBy:by,onAt:at}); },`ICC phone alerts ${on?"on":"off"}`)) renderEntry(); }
 function renderRun(ob){ const el=$("bRun"); if(!el) return; clearInterval(window._runTick);
   const run=I.runMin>0?I.runMin:0, half=Math.round(run/2);
   if(!ob.b.start){ el.innerHTML=`<div class="stockcard" style="margin:10px 0"><div class="btns" style="margin:0"><button type="button" class="btn" id="bStartGo">Machine started</button></div>
@@ -246,6 +255,7 @@ function renderRun(ob){ const el=$("bRun"); if(!el) return; clearInterval(window
   const aTxt=k=>{ const a=(ob.b.alerts||[]).find(x=>x.k===k); if(!a) return "";
     if(a.sent==="skip") return k==="hose"?"After hours: no hose notice.":a.after?"After hours: no done notice (set in Setup).":"No notice.";
     if(a.sent==="no") return `<span style="color:var(--bad)">The phone notice couldn't be sent (no connection?).</span>`;
+    if(a.sent==="cancelled") return "Phone notice cancelled.";
     const p=PRI[a.pri], col=a.pri==="5"?"var(--bad)":a.pri==="4"?"var(--acc)":"";
     const t=`${a.after?"After hours: "+p:p[0].toUpperCase()+p.slice(1)} phone notice scheduled${a.pri==="5"?", keeps alerting until opened":""}.`;
     return col?`<span style="color:${col};font-weight:600">${t}</span>`:t; };
@@ -259,7 +269,8 @@ function renderRun(ob){ const el=$("bRun"); if(!el) return; clearInterval(window
     $("bRestartGo").onclick=()=>setStart(ob.b.id,true); };
   paint(); if(run) window._runTick=setInterval(()=>{ if(document.body.contains(el)&&openBurn()&&openBurn().b.id===ob.b.id) paint(); else clearInterval(window._runTick); },30000); }
 async function setStart(id,again){ const ob=openBurn(), had=ob&&(ob.b.alerts||[]).some(a=>a.sent==="yes");
-  if(again&&!confirm("Set the start time to now? The check-back times start over from here."+(had?"\n\nPhone notices already scheduled for the first start will still come.":""))) return;
+  if(again&&!confirm("Set the start time to now? The check-back times start over from here."+(had?"\n\nPhone notices still waiting from the first start will be cancelled.":""))) return;
+  const canc=again&&ob?await ntfyCancel(ob.b.alerts):[];
   const mode=($("bAlertMode")&&$("bAlertMode").value)||"auto", nowD=new Date(), now=nowD.toISOString();
   let plan=alertPlan(nowD,mode); if(plan.length) plan=await sendPlan(plan);
   if(await commit(d=>{ for(const s of d.sets){ const b=s.burns.find(x=>x.id===id); if(b){ if(again) b.restarts=(b.restarts||0)+1; b.start=now; if(plan.length) b.alerts=plan; else delete b.alerts; return; } } return false; },`ICC run ${again?"restarted":"started"}`)) renderEntry(); }
@@ -373,7 +384,8 @@ function renderEntry(){
 }
 $("bDiff").addEventListener("change",()=>{ setDiff($("bDiff").checked); if(!$("bDiff").checked&&!editId){ const nb=nextBurn(); fillVals(expect(nb.spec,nb.k)); } });
 async function finishBurn(rt,note){ const ob=openBurn(); if(!ob) return; const id=ob.b.id, by=$("bFinSign").value.trim().toUpperCase()||mySign(), now=new Date().toISOString();
-  const ok=await commit(d=>{ for(const s of d.sets){ const b=s.burns.find(x=>x.id===id); if(b){ if(b.rt||b.noTime) return false; if(rt) b.rt=rt; else b.noTime=true; if(note) b.note=[b.note,note].filter(Boolean).join(" / "); b.rtBy=by; b.rtAt=now; return; } } return false; },
+  const canc=await ntfyCancel(ob.b.alerts);
+  const ok=await commit(d=>{ for(const s of d.sets){ const b=s.burns.find(x=>x.id===id); if(b){ if(b.rt||b.noTime) return false; markCancelled(b,canc); if(rt) b.rt=rt; else b.noTime=true; if(note) b.note=[b.note,note].filter(Boolean).join(" / "); b.rtBy=by; b.rtAt=now; return; } } return false; },
     rt?`ICC run time: ${ob.b.sn} ${rt} ${by}`:`ICC no time: ${ob.b.sn} ${by}`);
   if(ok==="skip"){ say($("bMsg"),"warn","Someone already closed that burn. Here's the latest."); renderEntry(); return; }
   if(!ok) return; rtSet("bFinRT",""); $("bFinNote").value=""; $("bFinRtNote").value=""; document.querySelector("#bFinish details").open=false; window.scrollTo(0,0);
