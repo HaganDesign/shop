@@ -269,21 +269,30 @@ function renderShop(){ const sel=$("bWho"), cur=sel.value||LS.get("f031supbuyer"
   const B=buyers().map(b=>b.name), none=D.items.some(i=>!i.buyer);
   sel.innerHTML=`<option value="">Everyone</option>`+B.map(n=>`<option>${esc(n)}</option>`).join("")+(none?`<option value="~">(no buyer set)</option>`:"");
   sel.value=[...sel.options].some(o=>o.value===cur)?cur:"";
-  const who=sel.value, mine=D.items.filter(i=>!who||(who==="~"?!i.buyer:i.buyer===who)).sort((a,b)=>natural(a.area,b.area)||byName(a,b));
+  // Store list: every "buy at" on the items, plus items with none. Find matches name, item #, store, area, shelf.
+  const ss=$("bStore"), scur=ss.value, V=[...new Set(D.items.map(i=>(i.vendor||"").trim()).filter(Boolean))].sort(natural), nov=D.items.some(i=>!(i.vendor||"").trim());
+  ss.innerHTML=`<option value="">Any store</option>`+V.map(v=>`<option>${esc(v)}</option>`).join("")+(nov?`<option value="~">(no store set)</option>`:"");
+  ss.value=[...ss.options].some(o=>o.value===scur)?scur:"";
+  const who=sel.value, st=ss.value, q=$("bFind").value.trim();
+  const mine=D.items.filter(i=>(!who||(who==="~"?!i.buyer:i.buyer===who))&&(!st||(st==="~"?!(i.vendor||"").trim():(i.vendor||"").trim()===st))&&(!q||matches(i,q))).sort((a,b)=>natural(a.area,b.area)||byName(a,b));
+  const narrowed=st||q, nar=[st&&(st==="~"?"no store set":"at "+st),q&&`matching "${q}"`].filter(Boolean).join(", ");
   const lastCount=id=>[...D.log].reverse().find(e=>e.item===id&&(e.kind==="count"||e.kind==="add"||e.kind==="recv"));
   const why=it=>[it.flag?`Running low (${esc(it.flag.by)} ${fmtDay(it.flag.at)})`:"",isLow(it)?`At or below the reorder point (${it.min})`:""].filter(Boolean).join("; ");
   const lastTxt=it=>{ const e=lastCount(it.id); return e?`counted ${fmtDay(e.at)} by ${esc(e.by)}`:"never counted"; };
   const card=(it,need)=>`<div class="ctrow">${pic(it,"ths")}<span class="d">${label(it)}<span class="hint">${esc([where(it),!who&&it.buyer,it.vendor&&"buy at "+it.vendor].filter(Boolean).join(" · "))}</span><span class="hint"${need?' style="color:var(--bad)"':""}>${need?why(it):lastTxt(it)+(it.min>0?` · reorder at ${it.min}`:"")}</span></span><span class="q mono" style="text-align:right;font-size:20px;font-weight:bold;min-width:64px">${qtyTxt(it)}<small style="display:block;font-size:11px;font-weight:normal;color:var(--soft)">${esc(unitOf(it,it.qty))}</small></span></div>`;
   const ptab=(L,need)=>`<table class="plog"><thead><tr><th>Item</th><th>Where</th><th>On hand</th><th>Reorder at</th><th>${need?"Why":"Last counted"}</th><th>Buy at</th></tr></thead><tbody>${L.map(it=>`<tr><td>${pic(it,"thp")}${label(it)}</td><td>${esc(where(it))}</td><td>${qtyTxt(it)} ${esc(unitOf(it,it.qty))}</td><td>${it.min||""}</td><td>${need?why(it):lastTxt(it)}</td><td>${esc(it.vendor)}</td></tr>`).join("")}</tbody></table>`;
   const N=mine.filter(needs), R=mine.filter(i=>!needs(i));
-  $("bNeed").innerHTML=N.length?N.map(i=>card(i,true)).join(""):`<p class="hint">Nothing needs buying${who?" for "+esc(who==="~"?"items with no buyer":who):""} right now.</p>`;
-  $("bRest").innerHTML=R.length?R.map(i=>card(i,false)).join(""):`<p class="hint">Nothing else.</p>`;
+  $("bNeed").innerHTML=(narrowed?`<p class="hint" style="margin-top:0">Showing only items ${esc(nar)}.</p>`:"")+(N.length?N.map(i=>card(i,true)).join(""):`<p class="hint">Nothing needs buying${who?" for "+esc(who==="~"?"items with no buyer":who):""}${narrowed?" "+esc(nar):""} right now.</p>`);
+  $("bRest").innerHTML=R.length?R.map(i=>card(i,false)).join(""):`<p class="hint">Nothing else${narrowed?" "+esc(nar):""}.</p>`;
   const nc=R.filter(i=>!i.counted).length; if(nc) $("bRest").innerHTML+=`<p class="hint">${nc} item${nc===1?" hasn't":"s haven't"} been counted yet, so ${nc===1?"it":"they"} can't warn anyone.</p>`;
   shopPrint=`<h3>Needs buying</h3>${N.length?ptab(N,true):"<p>Nothing.</p>"}<h3>Everything else</h3>${R.length?ptab(R,false):"<p>Nothing.</p>"}`; }
 let shopPrint="";
 $("bWho").addEventListener("change",()=>{ LS.set("f031supbuyer",$("bWho").value); renderShop(); });
+$("bStore").addEventListener("change",renderShop);
+$("bFind").addEventListener("input",renderShop);
 $("bPrint").addEventListener("click",()=>{ const who=$("bWho").value;
-  $("printArea").innerHTML=`<div class="sheet"><div class="ttl">Supplies shopping list${who?" - "+esc(who==="~"?"no buyer set":who):""}</div><p>${new Date().toLocaleDateString()}</p>${shopPrint}</div>`;
+  const st=$("bStore").value, q=$("bFind").value.trim(), ex=[st&&(st==="~"?"no store set":st),q&&`"${q}"`].filter(Boolean).join(", ");
+  $("printArea").innerHTML=`<div class="sheet"><div class="ttl">Supplies shopping list${who?" - "+esc(who==="~"?"no buyer set":who):""}${ex?" - "+esc(ex):""}</div><p>${new Date().toLocaleDateString()}</p>${shopPrint}</div>`;
   window.print(); });
 
 // ---------- activity ----------
