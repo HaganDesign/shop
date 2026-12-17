@@ -197,7 +197,7 @@ function alertPlan(st,mode){ const A=AL(), run=I.runMin>0?I.runMin:0; if(!A.topi
   return L; }
 async function ntfySend(topic,title,body,pri,at){ const h={"Title":title,"Priority":String(pri),"Tags":pri==="5"?"rotating_light":"hourglass"};
   if(at){ const s=Math.round(new Date(at).getTime()/1000); if(s-Date.now()/1000>15) h["Delay"]=String(s); }
-  const r=await fetch("https://ntfy.sh/"+encodeURIComponent(topic),{method:"POST",headers:h,body}); if(!r.ok) return "";
+  const r=await fetch("https://ntfy.sh/"+encodeURIComponent(topic),{method:"POST",headers:h,body}); if(!r.ok) throw new Error("ntfy "+r.status);
   try{ const j=await r.json(); return j&&j.id?String(j.id):"sent"; }catch(e){ return "sent"; } }
 // Cancel notices still waiting on the ntfy server (part logged early, restarted, or alerts turned off).
 // ntfy removes a scheduled message on DELETE /topic/<message id>. If that fails the notice just comes, as before.
@@ -211,8 +211,18 @@ async function sendPlan(plan){ const A=AL();
     try{ const id=await ntfySend(A.topic,a.k==="hose"?"ICC: move the flush hose":"ICC: part should be close to done",
       a.k==="hose"?"About half way through the cut. Time to move the flush hose to the other side.":"The ICC cut should be done or close to it.",a.pri,a.at);
       a.sent=id?"yes":"no"; if(id){ a.id=id; a.tp=A.topic; } }
-    catch(e){ a.sent="no"; } }
+    catch(e){ a.sent="no"; a.err=String((e&&e.message)||e).slice(0,60); } }
   return plan; }
+// Why a notice failed, in plain words (shown in the run box).
+function sendWhy(err){ err=err||"";
+  if(/429/.test(err)) return "ntfy.sh is limiting requests right now";
+  const m=err.match(/ntfy (\d+)/); if(m) return `ntfy.sh answered with error ${m[1]}`;
+  return "this device couldn't reach ntfy.sh: no connection, or something on this browser blocked it"; }
+// Resend notices that failed and are still ahead (a passed hose time isn't worth sending late).
+async function retryAlerts(id){ const ob=openBurn(); if(!ob||ob.b.id!==id) return;
+  const redo=(ob.b.alerts||[]).filter(a=>a.sent==="no"&&new Date(a.at)>Date.now()+30000).map(a=>Object.assign({},a));
+  if(!redo.length) return; await sendPlan(redo);
+  if(await commit(d=>{ for(const s of d.sets){ const b=s.burns.find(x=>x.id===id); if(b){ b.alerts=(b.alerts||[]).map(a=>redo.find(r=>r.k===a.k)||a); return; } } return false; },"ICC phone notices resent")) renderEntry(); }
 // Master on/off for phone alerts, shown at a glance on the burn screen and in Setup. Anyone can flip it;
 // who and when is kept so it's clear why the phone went quiet.
 function renderAlertSw(){ const A=AL(), when=iso=>{ const d=new Date(iso); return `${d.getMonth()+1}/${d.getDate()} ${d.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}`; };
@@ -254,7 +264,7 @@ function renderRun(ob){ const el=$("bRun"); if(!el) return; clearInterval(window
     $("bStartGo").onclick=()=>setStart(ob.b.id,false); return; }
   const aTxt=k=>{ const a=(ob.b.alerts||[]).find(x=>x.k===k); if(!a) return "";
     if(a.sent==="skip") return k==="hose"?"After hours: no hose notice.":a.after?"After hours: no done notice (set in Setup).":"No notice.";
-    if(a.sent==="no") return `<span style="color:var(--bad)">The phone notice couldn't be sent (no connection?).</span>`;
+    if(a.sent==="no") return `<span style="color:var(--bad)">The phone notice couldn't be sent: ${esc(sendWhy(a.err))}.</span>`;
     if(a.sent==="cancelled") return "Phone notice cancelled.";
     const p=PRI[a.pri], col=a.pri==="5"?"var(--bad)":a.pri==="4"?"var(--acc)":"";
     const t=`${a.after?"After hours: "+p:p[0].toUpperCase()+p.slice(1)} phone notice scheduled${a.pri==="5"?", keeps alerting until opened":""}.`;
@@ -265,8 +275,10 @@ function renderRun(ob){ const el=$("bRun"); if(!el) return; clearInterval(window
       ${run?`<div style="margin-top:6px">Move the flush hose around <b>${clock(hose)}</b>${left(hose.getTime())}<span class="hint" style="display:block">${aTxt("hose")||`Set a timer for ${hm(half)} to come back and move the hose. The cut keeps running while you do.`}</span></div>
       <div style="margin-top:6px">Should be done around <b>${clock(done)}</b>${left(done.getTime())}${aTxt("done")?`<span class="hint" style="display:block">${aTxt("done")}</span>`:""}</div>`
         :`<div class="hint" style="margin-top:6px">Set a typical burn time in Setup to get check-back times.</div>`}
+      ${(ob.b.alerts||[]).some(a=>a.sent==="no"&&new Date(a.at)>Date.now()+30000)?`<div class="btns" style="margin-top:6px"><button type="button" class="btn alt small" id="bAlRetry">Try sending the phone notice again</button></div>`:""}
       <details style="margin-top:6px"><summary class="hint" style="cursor:pointer">Stopped and started it again?</summary><div class="btns"><button type="button" class="btn alt small" id="bRestartGo">It started again now</button></div></details></div>`;
-    $("bRestartGo").onclick=()=>setStart(ob.b.id,true); };
+    $("bRestartGo").onclick=()=>setStart(ob.b.id,true);
+    if($("bAlRetry")) $("bAlRetry").onclick=async e=>{ e.target.disabled=true; e.target.textContent="Sending..."; await retryAlerts(ob.b.id); }; };
   paint(); if(run) window._runTick=setInterval(()=>{ if(document.body.contains(el)&&openBurn()&&openBurn().b.id===ob.b.id) paint(); else clearInterval(window._runTick); },30000); }
 async function setStart(id,again){ const ob=openBurn(), had=ob&&(ob.b.alerts||[]).some(a=>a.sent==="yes");
   if(again&&!confirm("Set the start time to now? The check-back times start over from here."+(had?"\n\nPhone notices still waiting from the first start will be cancelled.":""))) return;
@@ -602,7 +614,7 @@ $("aTest").addEventListener("click",async()=>{ const A=AL(); if(!A.topic) return
   say($("aMsg"),"","Sending...");
   try{ const ok=await ntfySend(A.topic,"ICC: test notice","This is how the check-back notices will come in.",A.dur);
     say($("aMsg"),ok?"good":"bad",ok?`Sent to ${esc(A.who||"the picked topic")} at ${PRI[A.dur]} priority. It should arrive in a few seconds.`:"ntfy didn't take it. Check the topic name."); }
-  catch(e){ say($("aMsg"),"bad","Couldn't reach ntfy.sh. Check the internet connection."); } });
+  catch(e){ say($("aMsg"),"bad",`Not sent: ${esc(sendWhy(String((e&&e.message)||e)))}.`); } });
 ["sRunH","sRunM"].forEach(id=>$(id).addEventListener("change",()=>{ if(!adminOK) return;
   const h=$("sRunH").value.trim(), mi=$("sRunM").value.trim(), m=(h||mi)?(+h||0)*60+(+mi||0):0;
   if((h||mi)&&(!/^\d*$/.test(h)||!/^\d*$/.test(mi)||+mi>59||!(m>0))){ say($("sMsg"),"bad","Typical burn: hours in the first box, minutes (0 to 59) in the second. Leave both blank to turn it off."); return renderSetup(); }
