@@ -195,29 +195,36 @@ function alertPlan(st,mode){ const A=AL(), run=I.runMin>0?I.runMin:0; if(!A.topi
     const shift=inShift(t); let pri=mode==="urgent"?"5":mode==="quiet"?"3":shift?A.dur:(k==="hose"?"0":A.aft);
     L.push({k,at:t.toISOString(),pri,after:!shift}); });
   return L; }
-async function ntfySend(topic,title,body,pri,at){ const h={"Title":title,"Priority":String(pri),"Tags":pri==="5"?"rotating_light":"hourglass"};
-  if(at){ const s=Math.round(new Date(at).getTime()/1000); if(s-Date.now()/1000>15) h["Delay"]=String(s); }
-  const r=await fetch("https://ntfy.sh/"+encodeURIComponent(topic),{method:"POST",headers:h,body}); if(!r.ok) throw new Error("ntfy "+r.status);
-  try{ const j=await r.json(); return j&&j.id?String(j.id):"sent"; }catch(e){ return "sent"; } }
-// Cancel notices still waiting on the ntfy server (part logged early, restarted, or alerts turned off).
-// ntfy removes a scheduled message on DELETE /topic/<message id>. If that fails the notice just comes, as before.
-async function ntfyCancel(list){ const out=[];
-  for(const a of list||[]){ if(a.sent!=="yes"||!a.id||a.id==="sent"||!(new Date(a.at)>Date.now()+5000)) continue;
-    try{ const r=await fetch("https://ntfy.sh/"+encodeURIComponent(a.tp||AL().topic)+"/"+encodeURIComponent(a.id),{method:"DELETE"}); if(r.ok) out.push(a.id); }catch(e){} }
-  return out; }
+// Phone notices go out through GitHub: ntfy.sh stopped accepting sends from web pages (Dec 2026), so the page
+// asks GitHub (repository_dispatch "icc-notify" on the data repo) and the workflow there sends to ntfy.sh.
+// Each notice gets its own id (sid) so it can be cancelled later with a delete job.
+async function relay(jobs){ const r=await api("dispatches",{method:"POST",body:JSON.stringify({event_type:"icc-notify",client_payload:{jobs}})});
+  if(r.status!==204) throw new Error("github "+r.status); }
+const newSid=k=>"icc"+Date.now().toString(36)+Math.random().toString(36).slice(2,6)+(k||"");
+async function ntfySend(topic,title,body,pri,at){ const sid=newSid("t");
+  await relay([{op:"send",topic,sid,title,body,pri:String(pri),tags:pri==="5"?"rotating_light":"hourglass",at:at||""}]); return sid; }
+// Cancel notices still waiting (part logged early, restarted, or alerts turned off). If it fails the notice just comes.
+async function ntfyCancel(list){ const L=(list||[]).filter(a=>a.sent==="yes"&&a.id&&a.id!=="sent"&&new Date(a.at)>Date.now()+5000);
+  if(!L.length) return [];
+  try{ await relay(L.map(a=>({op:"delete",topic:a.tp||AL().topic,sid:a.id}))); return L.map(a=>a.id); }catch(e){ return []; } }
 const markCancelled=(b,ids)=>{ if(ids.length&&b.alerts) b.alerts.forEach(a=>{ if(ids.includes(a.id)) a.sent="cancelled"; }); };
-async function sendPlan(plan){ const A=AL();
-  for(const a of plan){ if(a.pri==="0"){ a.sent="skip"; continue; }
-    try{ const id=await ntfySend(A.topic,a.k==="hose"?"ICC: move the flush hose":"ICC: part should be close to done",
-      a.k==="hose"?"About half way through the cut. Time to move the flush hose to the other side.":"The ICC cut should be done or close to it.",a.pri,a.at);
-      a.sent=id?"yes":"no"; if(id){ a.id=id; a.tp=A.topic; } }
-    catch(e){ a.sent="no"; a.err=String((e&&e.message)||e).slice(0,60); } }
+async function sendPlan(plan){ const A=AL(), go=[];
+  for(const a of plan){ if(a.pri==="0"){ a.sent="skip"; continue; } a.id=newSid(a.k); a.tp=A.topic; go.push(a); }
+  if(!go.length) return plan;
+  try{ await relay(go.map(a=>({op:"send",topic:A.topic,sid:a.id,title:a.k==="hose"?"ICC: move the flush hose":"ICC: part should be close to done",
+      body:a.k==="hose"?"About half way through the cut. Time to move the flush hose to the other side.":"The ICC cut should be done or close to it.",
+      pri:a.pri,tags:a.pri==="5"?"rotating_light":"hourglass",at:a.at})));
+    go.forEach(a=>{ a.sent="yes"; delete a.err; }); }
+  catch(e){ go.forEach(a=>{ a.sent="no"; a.err=String((e&&e.message)||e).slice(0,60); delete a.id; }); }
   return plan; }
 // Why a notice failed, in plain words (shown in the run box).
 function sendWhy(err){ err=err||"";
-  if(/429/.test(err)) return "ntfy.sh is limiting requests right now";
-  const m=err.match(/ntfy (\d+)/); if(m) return `ntfy.sh answered with error ${m[1]}`;
-  return "this device couldn't reach ntfy.sh: no connection, or something on this browser blocked it"; }
+  const m=err.match(/github (\d+)/);
+  if(m&&m[1]==="404") return "GitHub couldn't find the notice sender. The icc-notify workflow needs to be in the data repo";
+  if(m&&(m[1]==="403"||m[1]==="401")) return "GitHub refused: the site's access key isn't allowed to send notices";
+  if(m&&m[1]==="429") return "GitHub is limiting requests right now";
+  if(m) return `GitHub answered with error ${m[1]}`;
+  return "this device couldn't reach GitHub: no connection, or something on this browser blocked it"; }
 // Resend notices that failed and are still ahead (a passed hose time isn't worth sending late).
 async function retryAlerts(id){ const ob=openBurn(); if(!ob||ob.b.id!==id) return;
   const redo=(ob.b.alerts||[]).filter(a=>a.sent==="no"&&new Date(a.at)>Date.now()+30000).map(a=>Object.assign({},a));
@@ -613,7 +620,7 @@ $("aOffAdd").addEventListener("click",()=>{ const f=$("aOffFrom").value, t=$("aO
 $("aTest").addEventListener("click",async()=>{ const A=AL(); if(!A.topic) return say($("aMsg"),"bad","Add someone to the list first.");
   say($("aMsg"),"","Sending...");
   try{ const ok=await ntfySend(A.topic,"ICC: test notice","This is how the check-back notices will come in.",A.dur);
-    say($("aMsg"),ok?"good":"bad",ok?`Sent to ${esc(A.who||"the picked topic")} at ${PRI[A.dur]} priority. It should arrive in a few seconds.`:"ntfy didn't take it. Check the topic name."); }
+    say($("aMsg"),ok?"good":"bad",ok?`Sent to ${esc(A.who||"the picked topic")} at ${PRI[A.dur]} priority, by way of GitHub. It should arrive within a minute.`:"ntfy didn't take it. Check the topic name."); }
   catch(e){ say($("aMsg"),"bad",`Not sent: ${esc(sendWhy(String((e&&e.message)||e)))}.`); } });
 ["sRunH","sRunM"].forEach(id=>$(id).addEventListener("change",()=>{ if(!adminOK) return;
   const h=$("sRunH").value.trim(), mi=$("sRunM").value.trim(), m=(h||mi)?(+h||0)*60+(+mi||0):0;
