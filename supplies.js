@@ -217,8 +217,25 @@ function openItem(id){ const it=D.items.find(x=>x.id===id); if(!it) return; curI
     ${last?`<p class="hint">Last counted ${fmtDay(last.at)} by ${esc(last.by)}.</p>`:`<p class="hint">Never counted.</p>`}`;
   $("oLowTxt").innerHTML=it.flag?`Marked running low by <b>${esc(it.flag.by)}</b> on ${fmtDay(it.flag.at)}. ${it.buyer?esc(it.buyer)+" has":"The buyer has"} been told. A new count or delivery clears it.`:`No time to count? Let ${it.buyer?esc(it.buyer):"the buyer"} know it's getting low.`;
   $("oLow").hidden=!!it.flag; $("oEdit").hidden=!adminOK;
-  $("oCnt").value=""; $("oRecv").value=""; if(!$("oSign").value) $("oSign").value=mySign(); say($("oDMsg"));
+  oStart=it.counted?it.qty:null; $("oCnt").value=it.counted?String(it.qty):""; $("oCnt").placeholder=it.counted?"":"?"; oChg(); if(!$("oSign").value) $("oSign").value=mySign(); say($("oDMsg"));
   $("oDlg").hidden=false; }
+// Stepper: starts at the current count; - and + change it by one, or tap the number and type a new total.
+let oStart=null;
+const oVal=()=>{ const v=$("oCnt").value.trim(); return v===""?null:(/^\d+$/.test(v)?+v:NaN); };
+function oChg(){ const v=oVal(), it=D.items.find(x=>x.id===curId), u=n=>esc(it?unitOf(it,n):"");
+  $("oChg").innerHTML=v===null?(oStart===null?"Never counted: type what's on the shelf, or tap + to count up.":"")
+    :isNaN(v)?`<span style="color:var(--bad)">Whole numbers only.</span>`
+    :oStart===null?`New count: <b>${v}</b>`
+    :v===oStart?"No change yet."
+    :`Was ${oStart}, now <b>${v}</b> (${v<oStart?`${oStart-v} ${u(oStart-v)} taken`:`${v-oStart} ${u(v-oStart)} added`}).`; }
+$("oMinus").addEventListener("click",()=>{ const v=oVal(); $("oCnt").value=String(Math.max(0,(isNaN(v)||v===null?(oStart||0):v)-1)); oChg(); });
+$("oPlus").addEventListener("click",()=>{ const v=oVal(); $("oCnt").value=String((isNaN(v)||v===null?(oStart||0):v)+1); oChg(); });
+$("oCnt").addEventListener("input",oChg);
+// Tapping the number selects it, so typing replaces the total instead of adding digits to it.
+let oJust=false;
+$("oCnt").addEventListener("focus",()=>{ $("oCnt").select(); oJust=true; });
+$("oCnt").addEventListener("mouseup",e=>{ if(oJust){ e.preventDefault(); oJust=false; } });
+$("oCnt").addEventListener("blur",()=>{ oJust=false; });
 function closeItem(){ $("oDlg").hidden=true; curId=null; }
 $("oCancel").addEventListener("click",closeItem);
 $("oDlg").addEventListener("click",e=>{ if(e.target===$("oDlg")) closeItem(); });
@@ -226,7 +243,7 @@ function signOf(el,msgEl){ const s=el.value.trim().toUpperCase(); if(!s){ say(ms
 async function itemAct(kind){ const it=D.items.find(x=>x.id===curId); if(!it) return closeItem();
   const sign=signOf($("oSign"),$("oDMsg")); if(!sign) return;
   const id=it.id, now=new Date().toISOString(); let n=0;
-  if(kind==="count"){ if($("oCnt").value.trim()===""||!((n=Math.round(+$("oCnt").value))>=0)) return say($("oDMsg"),"bad","Enter how many are on the shelf, 0 or more."); }
+  if(kind==="count"){ const v=oVal(); if(v===null||isNaN(v)) return say($("oDMsg"),"bad","Enter how many are on the shelf, 0 or more."); n=v; }
   if(kind==="recv"){ if(!((n=Math.round(+$("oRecv").value))>0)) return say($("oDMsg"),"bad","Enter how many came in."); }
   if(kind==="low"){ const B=buyers().find(b=>b.name===it.buyer), who=it.buyer&&B&&B.emails?it.buyer:"The shop alert address";
     if(!confirm(`Mark ${it.name} running low?\n\n${who} gets an email about it.`)) return; }
@@ -238,11 +255,10 @@ async function itemAct(kind){ const it=D.items.find(x=>x.id===curId); if(!it) re
   if(ok!==true) return; closeItem(); const x=D.items.find(q=>q.id===id); if(!x) return;
   const who=x.buyer?esc(x.buyer):"the buyer";
   say($("oMsg"),kind==="low"||isLow(x)?"warn":"good",kind==="low"?`Marked <b>${esc(x.name)}</b> running low. ${who} gets an email about it.`
-    :`${kind==="count"?"Counted":"Added"} ${n} ${esc(unitOf(x,n))} of <b>${esc(x.name)}</b>. <b>${x.qty} on hand.</b>${isLow(x)?` That's at or below the reorder point (${x.min}), so ${who} gets an email.`:""}`);
+    :`${kind==="count"?"Saved":"Added"} ${esc(x.name)}: <b>${x.qty} ${esc(unitOf(x,x.qty))} on hand.</b>${isLow(x)?` That's at or below the reorder point (${x.min}), so ${who} gets an email.`:""}`);
   window.scrollTo(0,0); }
 $("oCount").addEventListener("click",()=>itemAct("count"));
 $("oEdit").addEventListener("click",()=>{ const id=curId; closeItem(); document.querySelector('nav button[data-tab="setup"]').click(); editItem(id); });
-$("oAdd").addEventListener("click",()=>itemAct("recv"));
 $("oLow").addEventListener("click",()=>itemAct("low"));
 
 // count a whole area in one go
@@ -471,7 +487,7 @@ function showBrand(){ const B=brand(), co=B.company, lg=B.logo;
   [["coBrand","coLogo","coName"],["lkBrand","lkLogo","lkCo"]].forEach(([b,i,n])=>{ $(n).textContent=co; $(n).hidden=!co; $(i).hidden=!lg; if(lg) $(i).src=lg; else $(i).removeAttribute("src"); $(b).hidden=!co&&!lg; });
   if(TOKEN&&(co||lg)) LS.set("f031brand",JSON.stringify({company:co,logo:lg})); }
 
-window.formDirty=()=>!!((!$("oDlg").hidden&&($("oCnt").value.trim()||$("oRecv").value.trim()))||(!$("cDlg").hidden&&[...$("cRows").querySelectorAll("input")].some(i=>i.value.trim()))||$("sBulk").value.trim());
+window.formDirty=()=>!!((!$("oDlg").hidden&&$("oCnt").value.trim()!==(oStart===null?"":String(oStart)))||(!$("cDlg").hidden&&[...$("cRows").querySelectorAll("input")].some(i=>i.value.trim()))||$("sBulk").value.trim());
 function renderAll(){ migrate(D); showBrand(); renderEntry(); renderShop(); renderRecords(); renderSetup(); }
 
 const hidePw=()=>document.querySelectorAll(".pwwrap").forEach(w=>{ const i=w.querySelector("input"), b=w.querySelector("button"); i.type="password"; b.textContent="Show"; b.setAttribute("aria-label","Show password"); });
