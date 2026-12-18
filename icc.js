@@ -335,14 +335,17 @@ const lastVendor=()=>I.stockLog.filter(e=>e.kind==="vendor").sort((x,y)=>x.at<y.
 // filters: burns on the ICC machine since its last F-031 filter change
 function lastFilter(){ if(!F||!I.mach) return null; const others=F.others||[];
   return (F.entries||[]).filter(e=>e.mach===I.mach&&(e.filters||[]).some(n=>!others.includes(n))).sort((a,b)=>a.at<b.at?-1:1).pop()||null; }
+// A part counts against the filters that were in when it STARTED (Machine started, or when the burn was
+// entered if it never got a start). Filters swapped partway through a cut leave that part on the old ones,
+// and when the run time gets typed in doesn't matter.
+const burnT=b=>b.start||b.at;
+const onFilters=(b,lf)=>{ const t=burnT(b); return t>lf.at&&(b.date>=lf.date||t.slice(0,10)>=lf.date); };
 function burnsSinceFilter(){ const lf=lastFilter(); if(!lf) return null; let n=0;
-  // a cut runs on whatever filters are in when it finishes: go by when the run time went in (still cutting = now)
-  const now=new Date().toISOString();
-  I.sets.forEach(s=>s.burns.forEach(b=>{ const t=b.rtAt||(!b.rt&&!b.noTime?now:b.at); if(t>lf.at&&(b.date>=lf.date||t.slice(0,10)>=lf.date)) n++; })); return {n,lf}; }
+  I.sets.forEach(s=>s.burns.forEach(b=>{ if(onFilters(b,lf)) n++; })); return {n,lf}; }
 // where a set sits in the filter cycle: set 1 of 2, set 2 of 2, then back to 1 when the filters change.
 // Records and the printouts keep the running set number, so every sheet still has its own number.
-function cycleOf(set){ const lf=lastFilter(); if(!lf) return null; const of=Math.max(1,Math.ceil((I.spec.filt||10)/(I.spec.burns||5))), now=new Date().toISOString();
-  const on=b=>{ const t=b.rtAt||(!b.rt&&!b.noTime?now:b.at); return t>lf.at&&(b.date>=lf.date||t.slice(0,10)>=lf.date); };
+function cycleOf(set){ const lf=lastFilter(); if(!lf) return null; const of=Math.max(1,Math.ceil((I.spec.filt||10)/(I.spec.burns||5)));
+  const on=b=>onFilters(b,lf);
   const first=I.sets.findIndex(x=>x.burns.some(on));
   if(!set) return {k:first<0?1:I.sets.length-first+1,of};          // the next, not yet started, set
   const i=I.sets.indexOf(set); if(first<0||i<first) return null; return {k:i-first+1,of}; }
