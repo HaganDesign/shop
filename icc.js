@@ -646,7 +646,12 @@ document.querySelectorAll('input[type="password"]').forEach(inp=>{ const w=docum
   inp.parentNode.insertBefore(w,inp); w.appendChild(inp); const b=document.createElement("button"); b.type="button"; b.className="pwbtn"; b.textContent="Show"; b.setAttribute("aria-label","Show password");
   b.addEventListener("click",()=>{ const show=inp.type==="password"; inp.type=show?"text":"password"; b.textContent=show?"Hide":"Show"; b.setAttribute("aria-label",(show?"Hide":"Show")+" password"); inp.focus(); });
   w.appendChild(b); });
-document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible"&&!editId) refresh(true); });
+// Pull the latest log when the page comes back into view: switching tabs or waking a phone (visibilitychange),
+// and clicking back into a browser window on a computer that was only behind other windows (focus, which
+// visibilitychange doesn't report). The 15-second guard keeps the two from pulling twice for one return.
+let lastBack=0;
+const comeBack=()=>{ if(document.visibilityState!=="visible"||editId||Date.now()-lastBack<15000) return; lastBack=Date.now(); refresh(true); };
+document.addEventListener("visibilitychange",comeBack); window.addEventListener("focus",comeBack);
 if(!CFG||!CFG.lock){ document.body.innerHTML='<div class="lock"><h2>Not set up yet</h2><p class="hint">config.js is missing. It is the same config.js the F-031 log uses; put this page next to it.</p></div>'; }
 else { adminOK=!CFG.admin||LS.get("f031admin")===CFG.admin.hash; TOKEN=LS.get("f031token"); if(TOKEN) open_(); else showLock(); }
 
